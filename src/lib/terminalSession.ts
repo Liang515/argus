@@ -19,6 +19,7 @@ import {
 } from "./filePaths";
 import { DEFAULT_FONT_SIZE } from "./fontSize";
 import { t } from "./i18n";
+import { ShellReadyQueue } from "./pendingInput";
 import { isMac } from "./platform";
 import { openPath } from "./project";
 import {
@@ -91,8 +92,15 @@ export class TerminalSession {
   private hooksSeen = false;
   private readonly decoder = new TextDecoder();
   private tail = "";
-  /** shell 還沒啟動時要執行的指令（例如新分頁直接開 agent）。 */
-  private pending: { text: string; submit: boolean } | null = null;
+  /** shell 印出 prompt 就緒前先排隊，避免指令在 ZLE 啟動前被 kernel echo 成多餘一行與反白 %。 */
+  private readonly readyQueue = new ShellReadyQueue(({ text, submit }) => {
+    if (!this.running || this.disposed) return;
+    if (submit) this.run(text);
+    else {
+      this.send(text);
+      this.focus();
+    }
+  });
 
   constructor(
     readonly id: string,
@@ -289,24 +297,21 @@ export class TerminalSession {
     this.lastLaunched = agent;
   }
 
-  /** 和 run 一樣，但 shell 還沒啟動時先記著，啟動後再送。 */
+  /** 和 run 一樣，但 shell 還沒就緒時先排隊，等 prompt 出現後再送。 */
   runWhenReady(command: string) {
-    if (this.running) this.run(command);
-    else this.pending = { text: command, submit: true };
+    this.readyQueue.enqueue({ text: command, submit: true });
   }
 
   /** 只把指令打好、不按 Enter，讓使用者確認後自己執行（例如從網路下載的安裝指令）。 */
   typeWhenReady(command: string) {
-    if (this.running) {
-      this.send(command);
-      this.focus();
-    } else this.pending = { text: command, submit: false };
+    this.readyQueue.enqueue({ text: command, submit: false });
   }
 
   handleExit() {
     if (!this.running) return;
     this.running = false;
     this.hooksSeen = false;
+    this.readyQueue.reset();
     this.setStatus("off");
     this.term.write(`\r\n\x1b[2m${t("term.exited")}\x1b[0m\r\n`);
   }
@@ -314,6 +319,7 @@ export class TerminalSession {
   dispose() {
     this.disposed = true;
     this.running = false;
+    this.readyQueue.reset();
     void invoke("pty_kill", { id: this.id }).catch(() => {});
     this.term.dispose();
     this.element.remove();
@@ -380,9 +386,10 @@ export class TerminalSession {
     const bytes = toBytes(data);
     this.term.write(bytes);
     const watching = Date.now() < this.resumeWatchUntil;
-    if (this.hooksSeen && !watching) return;
+    if (this.hooksSeen && !watching && this.readyQueue.isReady) return;
     const text = typeof bytes === "string" ? bytes : this.decoder.decode(bytes, { stream: true });
     const chunk = stripAnsi(text);
+    if (!this.readyQueue.isReady) this.readyQueue.noteOutput(chunk);
     if (watching) {
       this.resumeTail = (this.resumeTail + chunk).slice(-FALLBACK_TAIL);
       const id = backgroundSessionId(this.resumeTail);
@@ -419,6 +426,7 @@ export class TerminalSession {
         rows: this.term.rows,
         onData,
       });
+      if (this.disposed) return;
       if (cwdMissing) {
         this.term.write(`\x1b[33m${t("term.cwdMissing", { path: this.cwd })}\x1b[0m\r\n`);
       }
@@ -429,17 +437,10 @@ export class TerminalSession {
         cols: this.term.cols,
         rows: this.term.rows,
       }).catch(() => {});
-      if (this.pending) {
-        const { text, submit } = this.pending;
-        this.pending = null;
-        if (submit) this.run(text);
-        else {
-          this.send(text);
-          this.focus();
-        }
-      }
+      this.readyQueue.markSpawned();
     } catch (err) {
       this.running = false;
+      this.readyQueue.reset();
       this.term.write(`\r\n\x1b[31m${t("term.startFailed", { err: String(err) })}\x1b[0m\r\n`);
     }
   }

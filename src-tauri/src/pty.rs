@@ -176,11 +176,23 @@ fn build_command(
     let mut cmd = CommandBuilder::new(&shell);
     cmd.args(args);
     cmd.env_clear();
+    #[cfg(not(windows))]
+    let wraps_zsh = hooks && Path::new(&shell).file_name().is_some_and(|n| n == "zsh");
     for (k, v) in child_env(std::env::vars().filter(|(k, _)| k != "ZDOTDIR"), extra) {
         // Windows：PATH 換成最新的（見 sys::current_path），不用重開 Argus 就找得到剛裝的 agent
         #[cfg(windows)]
         let v = if k.eq_ignore_ascii_case("PATH") {
             crate::sys::current_path()
+        } else {
+            v
+        };
+        // 非 zsh 的 Unix shell（bash、fish…）：補上已存在的 ~/.local/bin；zsh 由 .argus/zsh/.zshrc 補在最後
+        #[cfg(not(windows))]
+        let v = if !wraps_zsh && k == "PATH" {
+            match dirs::home_dir() {
+                Some(home) => crate::sys::with_agent_dirs(&v, &home),
+                None => v,
+            }
         } else {
             v
         };

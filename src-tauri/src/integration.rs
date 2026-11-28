@@ -224,6 +224,13 @@ ZDOTDIR="$_argus_zdotdir"
 
     let zshrc = format!(
         r#"{}
+# Claude Code、Antigravity CLI 預設裝在 ~/.local/bin；使用者沒設 .zshrc 時補在尾端，
+# 不蓋過使用者自己的 PATH，也讓安裝當下與裝完後立刻找得到指令
+case ":$PATH:" in
+  *":$HOME/.local/bin:"*|*":$HOME/.local/bin/:"*) ;;
+  *) export PATH="${{PATH:+$PATH:}}$HOME/.local/bin" ;;
+esac
+
 # 在 Argus 裡執行 claude 時自動帶上狀態回報 hooks
 # 使用者若有 alias claude=…，`claude()` 會被 alias 展開而定義失敗，hook 就默默沒套上
 unalias claude 2>/dev/null
@@ -769,6 +776,65 @@ mod tests {
             .unwrap();
         let stdout = String::from_utf8_lossy(&out.stdout);
         assert_eq!(stdout.trim(), "yes|claude: function|unset", "{stdout}");
+    }
+
+    /// 家目錄沒有 .zshrc 時，Argus 的 zsh 包裝會把 ~/.local/bin 補在 PATH 尾端；
+    /// 使用者自己已經加過（含尾端斜線）時不重複、也不蓋過原本的優先順序。
+    #[test]
+    fn zsh_wrapper_appends_local_bin_without_duplicating() {
+        if !Path::new("/bin/zsh").exists() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let integration = install_to(&dir.path().join("argus")).unwrap();
+        let user_home = dir.path().join("home with space");
+        let local_bin = user_home.join(".local/bin");
+        fs::create_dir_all(&local_bin).unwrap();
+        let agy = local_bin.join("agy");
+        fs::write(&agy, "#!/bin/sh\n").unwrap();
+        fs::set_permissions(&agy, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+
+        // 沒有 ~/.zshrc：仍能找到 ~/.local/bin/agy，且排在原本 PATH 後面
+        let out = Command::new("/bin/zsh")
+            .args(["-l", "-i", "-c"])
+            .arg(r#"print -r -- "$(command -v agy)|$PATH""#)
+            .env_clear()
+            .env("HOME", &user_home)
+            .env("ZDOTDIR", &integration.zsh_dir)
+            .env("ARGUS_HOOKS", &integration.hooks_file)
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let (found, path) = stdout.trim().split_once('|').unwrap();
+        assert_eq!(found, agy.to_string_lossy(), "{stdout}");
+        assert!(
+            path.ends_with(&format!(":{}", local_bin.display()))
+                || path == local_bin.to_string_lossy(),
+            "{path}"
+        );
+
+        // 使用者自己的 .zshrc 已經加過 ~/.local/bin/（帶尾端斜線）：不重複附加
+        fs::write(
+            user_home.join(".zshrc"),
+            "export PATH=\"$HOME/.local/bin/:$PATH\"\n",
+        )
+        .unwrap();
+        let out = Command::new("/bin/zsh")
+            .args(["-l", "-i", "-c"])
+            .arg(r#"print -r -- "$PATH""#)
+            .env_clear()
+            .env("HOME", &user_home)
+            .env("ZDOTDIR", &integration.zsh_dir)
+            .env("ARGUS_HOOKS", &integration.hooks_file)
+            .output()
+            .unwrap();
+        let path = String::from_utf8_lossy(&out.stdout);
+        let count = path
+            .trim()
+            .split(':')
+            .filter(|e| e.trim_end_matches('/') == local_bin.to_string_lossy())
+            .count();
+        assert_eq!(count, 1, "{path}");
     }
 
     #[test]

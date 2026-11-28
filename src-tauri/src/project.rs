@@ -307,6 +307,7 @@ pub async fn detect_agents() -> Vec<String> {
 }
 
 /// GUI App 拿不到使用者的 PATH，所以問一次 login shell（會載入 .zshrc）。
+/// 使用者沒設定 .zshrc 時，~/.local/bin 不會在 PATH 裡，再補上官方安裝程式預設放執行檔的位置。
 #[cfg(not(windows))]
 #[tauri::command]
 pub async fn detect_agents() -> Vec<String> {
@@ -321,6 +322,10 @@ pub async fn detect_agents() -> Vec<String> {
     let path_var = stdout_within(cmd, SHELL_PATH_TIMEOUT)
         .and_then(|out| path_after_marker(&out))
         .unwrap_or_else(|| std::env::var("PATH").unwrap_or_default());
+    let path_var = match dirs::home_dir() {
+        Some(home) => crate::sys::with_agent_dirs(&path_var, &home),
+        None => path_var,
+    };
     find_agents(&path_var)
 }
 

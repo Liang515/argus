@@ -35,21 +35,42 @@ pub fn is_network_path(raw: &str) -> bool {
         || raw.starts_with("/\\")
 }
 
-/// agent 官方安裝程式放執行檔的位置（相對於家目錄），預設不會加進 PATH：
-/// Claude Code → `~\.local\bin`；Antigravity CLI → `%LOCALAPPDATA%\agy\bin`。
-#[cfg_attr(not(windows), allow(dead_code))]
-const AGENT_DIRS: [&str; 2] = [r".local\bin", r"AppData\Local\agy\bin"];
+/// agent 官方安裝程式放執行檔的位置（相對於家目錄），使用者沒設定 shell profile 時不會在 PATH 裡：
+/// macOS：Claude Code、Antigravity CLI → `~/.local/bin`；
+/// Windows：Claude Code → `~\.local\bin`、Antigravity CLI → `%LOCALAPPDATA%\agy\bin`。
+#[cfg(windows)]
+const AGENT_DIRS: &[&str] = &[r".local\bin", r"AppData\Local\agy\bin"];
+#[cfg(not(windows))]
+const AGENT_DIRS: &[&str] = &[".local/bin"];
 
-/// 把存在、但還不在 PATH 裡的 agent 安裝位置接在後面。
-#[cfg_attr(not(windows), allow(dead_code))]
+/// 比較 PATH 項目時去掉前後引號與尾端斜線，避免 `/Users/a/.local/bin/` 被當成不同路徑重複加入。
+fn normalize_path_entry(entry: &str) -> &str {
+    let trimmed = entry.trim().trim_matches('"');
+    #[cfg(windows)]
+    {
+        trimmed.trim_end_matches(['\\', '/'])
+    }
+    #[cfg(not(windows))]
+    {
+        trimmed.trim_end_matches('/')
+    }
+}
+
+/// 把存在、但還不在 PATH 裡的 agent 安裝位置接在後面（不蓋過使用者原本的 PATH 優先順序）。
 pub fn with_agent_dirs(path_var: &str, home: &Path) -> String {
     let mut out = path_var.trim_end_matches(PATH_SEPARATOR).to_string();
     for rel in AGENT_DIRS {
         let dir = home.join(rel);
         let dir_str = dir.to_string_lossy();
-        let present = path_var
-            .split(PATH_SEPARATOR)
-            .any(|d| d.trim().trim_matches('"').eq_ignore_ascii_case(&dir_str));
+        let target = normalize_path_entry(&dir_str);
+        let present = path_var.split(PATH_SEPARATOR).any(|d| {
+            let entry = normalize_path_entry(d);
+            if cfg!(windows) {
+                entry.eq_ignore_ascii_case(target)
+            } else {
+                entry == target
+            }
+        });
         if !present && dir.is_dir() {
             if !out.is_empty() {
                 out.push(PATH_SEPARATOR);
@@ -435,9 +456,11 @@ mod tests {
             added,
             format!("/usr/bin{PATH_SEPARATOR}{}", claude_dir.to_string_lossy())
         );
-        // 已經在 PATH 裡（含引號）：不重複
+        // 已經在 PATH 裡（含引號或尾端斜線）：不重複
         let quoted = format!("\"{}\"", claude_dir.to_string_lossy());
         assert_eq!(with_agent_dirs(&quoted, home.path()), quoted);
+        let trailing = format!("{}/", claude_dir.to_string_lossy());
+        assert_eq!(with_agent_dirs(&trailing, home.path()), trailing);
     }
 
     #[test]
