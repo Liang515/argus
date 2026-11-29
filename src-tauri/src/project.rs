@@ -89,7 +89,7 @@ pub fn read_project_doc(path: String) -> Option<ProjectDoc> {
 pub const HANDOFF_MARKER: &str = "## Session Handoff Protocol";
 
 const HANDOFF_PROTOCOL: &str = "## Session Handoff Protocol
-- 每次開始新任務前，請先檢查根目錄是否存在 `HANDOFF.md`，若有請優先讀取以掌握最新進度。
+- 新對話開始時只確認根目錄有沒有 `HANDOFF.md`，不要一律先讀；有的話提一句「有交接紀錄，要接續再跟我說」。我說「接續」、或新任務明顯延續上次的工作時才讀。
 - 每次完成一個階段性修改、準備結束對話、或我下達「交接 / handoff」指令時，請主動更新根目錄的 `HANDOFF.md`，內容包含：
   1. **目前狀態 (Current Status)：** 剛完成的功能與已驗證結果。
   2. **變更檔案 (Modified Files)：** 本次修改的核心檔案清單。
@@ -97,7 +97,7 @@ const HANDOFF_PROTOCOL: &str = "## Session Handoff Protocol
 ";
 
 const HANDOFF_PROTOCOL_EN: &str = "## Session Handoff Protocol
-- Before starting a new task, check whether `HANDOFF.md` exists in the project root. If it does, read it first to catch up on the latest progress.
+- At the start of a new conversation, only check whether `HANDOFF.md` exists in the project root; don't read it by default. If it exists, mention it in one line. Read it when I say \"continue\" or the task clearly picks up previous work.
 - Whenever you finish a meaningful step, are about to end the conversation, or I say \"handoff\", update `HANDOFF.md` in the project root with:
   1. **Current Status:** what was just finished and how it was verified.
   2. **Modified Files:** the key files changed in this session.
@@ -487,7 +487,7 @@ mod tests {
         add_handoff_protocol(path, Some("zh-TW".into())).unwrap();
         let text = fs::read_to_string(dir.path().join("CLAUDE.md")).unwrap();
         assert_eq!(text.matches(HANDOFF_MARKER).count(), 1);
-        assert!(text.contains("Before starting a new task"));
+        assert!(text.contains("don't read it by default"));
         assert_eq!(
             add_handoff_protocol("/no/such/dir".into(), None),
             Err("dir_missing".into())
