@@ -56,7 +56,8 @@ fn normalize_path_entry(entry: &str) -> &str {
     }
 }
 
-/// 把存在、但還不在 PATH 裡的 agent 安裝位置接在後面（不蓋過使用者原本的 PATH 優先順序）。
+/// 把還不在 PATH 裡的 agent 安裝位置接在後面（不蓋過使用者原本的 PATH 優先順序）。
+/// 資料夾還不存在也照加：分頁開著時才裝好 agent（例如在 Argus 裡跑安裝腳本），同一個分頁就能直接執行。
 pub fn with_agent_dirs(path_var: &str, home: &Path) -> String {
     let mut out = path_var.trim_end_matches(PATH_SEPARATOR).to_string();
     for rel in AGENT_DIRS {
@@ -71,7 +72,7 @@ pub fn with_agent_dirs(path_var: &str, home: &Path) -> String {
                 entry == target
             }
         });
-        if !present && dir.is_dir() {
+        if !present {
             if !out.is_empty() {
                 out.push(PATH_SEPARATOR);
             }
@@ -444,22 +445,27 @@ mod tests {
     }
 
     #[test]
-    fn agent_dirs_are_appended_once_and_only_if_present() {
+    fn agent_dirs_are_appended_once_even_before_install() {
         let home = tempfile::tempdir().unwrap();
-        let claude_dir = home.path().join(AGENT_DIRS[0]);
         let base = format!("/usr/bin{PATH_SEPARATOR}");
-        // 還沒裝：不加
-        assert_eq!(with_agent_dirs(&base, home.path()), "/usr/bin");
-        fs::create_dir_all(&claude_dir).unwrap();
-        let added = with_agent_dirs(&base, home.path());
-        assert_eq!(
-            added,
-            format!("/usr/bin{PATH_SEPARATOR}{}", claude_dir.to_string_lossy())
-        );
+        // 還沒裝（資料夾不存在）也先加上，之後在同一個分頁裝好就找得到
+        let mut expected = String::from("/usr/bin");
+        for rel in AGENT_DIRS {
+            expected.push(PATH_SEPARATOR);
+            expected.push_str(&home.path().join(rel).to_string_lossy());
+        }
+        assert_eq!(with_agent_dirs(&base, home.path()), expected);
         // 已經在 PATH 裡（含引號或尾端斜線）：不重複
-        let quoted = format!("\"{}\"", claude_dir.to_string_lossy());
+        let all = |wrap: fn(String) -> String| {
+            AGENT_DIRS
+                .iter()
+                .map(|rel| wrap(home.path().join(rel).to_string_lossy().into_owned()))
+                .collect::<Vec<_>>()
+                .join(&PATH_SEPARATOR.to_string())
+        };
+        let quoted = all(|d| format!("\"{d}\""));
         assert_eq!(with_agent_dirs(&quoted, home.path()), quoted);
-        let trailing = format!("{}/", claude_dir.to_string_lossy());
+        let trailing = all(|d| format!("{d}/"));
         assert_eq!(with_agent_dirs(&trailing, home.path()), trailing);
     }
 
