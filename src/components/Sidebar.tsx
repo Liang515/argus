@@ -78,6 +78,8 @@ export function Sidebar({ tab, status, editors, editor, onPickEditor, activity, 
   // undefined：載入中；null：不是 git repo
   const [changes, setChanges] = useState<GitChange[] | null | undefined>(undefined);
   const [doc, setDoc] = useState<ProjectDoc | null>(null);
+  // 全域 CLAUDE.md 有交接規則時不提示；確認前先當作有，避免按鈕閃一下
+  const [globalProtocol, setGlobalProtocol] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
   const timers = useRef<{ doc?: number; git?: number }>({});
@@ -95,6 +97,7 @@ export function Sidebar({ tab, status, editors, editor, onPickEditor, activity, 
 
   const refreshDoc = useCallback(async () => {
     setDoc(await invoke<ProjectDoc | null>("read_project_doc", { path }).catch(() => null));
+    setGlobalProtocol(await invoke<boolean>("global_handoff_protocol").catch(() => false));
   }, [path]);
 
   useEffect(() => {
@@ -226,7 +229,7 @@ export function Sidebar({ tab, status, editors, editor, onPickEditor, activity, 
             {doc?.name ?? "HANDOFF.md / CLAUDE.md"}
           </header>
           <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4 select-text">
-            {needsHandoffProtocol(doc) && (
+            {needsHandoffProtocol(doc, globalProtocol) && (
               <div className="mb-3 rounded-md border border-deck-border bg-deck-bg p-2.5 select-none">
                 <p className="text-deck-muted">{t("side.handoffPitch")}</p>
                 <button

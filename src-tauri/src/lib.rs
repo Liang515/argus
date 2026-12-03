@@ -206,6 +206,7 @@ pub fn run() {
             custom_agents::read_custom_agents,
             custom_agents::edit_custom_agents,
             project::add_handoff_protocol,
+            project::global_handoff_protocol,
             handoff::handoff_mark,
             paths::resolve_paths,
             paths::open_path,

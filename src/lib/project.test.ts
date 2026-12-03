@@ -48,4 +48,8 @@ describe("needsHandoffProtocol", () => {
       }),
     ).toBe(false);
   });
+  it("全域 CLAUDE.md 已有交接規則就不提示", () => {
+    expect(needsHandoffProtocol(null, true)).toBe(false);
+    expect(needsHandoffProtocol({ name: "CLAUDE.md", content: "# 規則" }, true)).toBe(false);
+  });
 });

@@ -122,6 +122,25 @@ pub fn with_handoff_protocol(existing: Option<&str>, protocol: &str) -> Option<S
     }
 }
 
+/// Claude Code 的全域設定資料夾：有設 `CLAUDE_CONFIG_DIR` 就用它，否則 `~/.claude`。
+fn claude_config_dir() -> Option<PathBuf> {
+    match std::env::var_os("CLAUDE_CONFIG_DIR") {
+        Some(dir) if !dir.is_empty() => Some(PathBuf::from(dir)),
+        _ => dirs::home_dir().map(|home| home.join(".claude")),
+    }
+}
+
+/// 這個資料夾的 CLAUDE.md 有沒有交接規則（讀不到當作沒有）。
+pub fn has_handoff_protocol(config_dir: &Path) -> bool {
+    fs::read_to_string(config_dir.join("CLAUDE.md")).is_ok_and(|text| text.contains(HANDOFF_MARKER))
+}
+
+/// 全域 CLAUDE.md 已經有交接規則時，每個專案都會套用，側欄就不必再提示加進專案。
+#[tauri::command]
+pub fn global_handoff_protocol() -> bool {
+    claude_config_dir().is_some_and(|dir| has_handoff_protocol(&dir))
+}
+
 /// 在專案根目錄的 CLAUDE.md 加上交接規則（沒有就建立），只寫這一個檔案。
 #[tauri::command]
 pub fn add_handoff_protocol(path: String, lang: Option<String>) -> Result<(), String> {
@@ -492,6 +511,20 @@ mod tests {
             add_handoff_protocol("/no/such/dir".into(), None),
             Err("dir_missing".into())
         );
+    }
+
+    #[test]
+    fn detects_global_handoff_protocol() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(!has_handoff_protocol(dir.path()));
+        fs::write(dir.path().join("CLAUDE.md"), "# 全域規則").unwrap();
+        assert!(!has_handoff_protocol(dir.path()));
+        fs::write(
+            dir.path().join("CLAUDE.md"),
+            format!("# 全域規則\n\n{HANDOFF_PROTOCOL}"),
+        )
+        .unwrap();
+        assert!(has_handoff_protocol(dir.path()));
     }
 
     #[test]

@@ -62,8 +62,12 @@ export function openPath(path: string, reveal: boolean, line?: number, column?: 
 /** 交接規則的標題，CLAUDE.md 裡有它就代表已經加過（與後端 HANDOFF_MARKER 相同）。 */
 export const HANDOFF_MARKER = "## Session Handoff Protocol";
 
-/** 側欄要不要提示加入交接規則：還沒有 HANDOFF.md，而且 CLAUDE.md 也還沒加過。 */
-export function needsHandoffProtocol(doc: ProjectDoc | null): boolean {
+/**
+ * 側欄要不要提示加入交接規則：全域 CLAUDE.md 沒有（有的話每個專案都會套用）、
+ * 專案還沒有 HANDOFF.md，而且專案的 CLAUDE.md 也還沒加過。
+ */
+export function needsHandoffProtocol(doc: ProjectDoc | null, globalProtocol = false): boolean {
+  if (globalProtocol) return false;
   return !doc || (doc.name === "CLAUDE.md" && !doc.content.includes(HANDOFF_MARKER));
 }
 
