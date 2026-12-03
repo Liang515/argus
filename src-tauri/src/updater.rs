@@ -5,7 +5,12 @@
 //! 就在旁邊多開一個圖示。所以 macOS 改成只對調 `Argus.app/Contents`，外層資料夾不動；
 //! 簽名在 `Contents/_CodeSignature` 裡，跟著一起換。做不到時（檔案系統不支援交換、
 //! 沒有寫入權限等）退回外掛原本的安裝方式。其他平台直接用外掛安裝。
+//!
+//! 重開也不能用 Tauri 的 `relaunch()`：它在 macOS 跑 `open -n`，舊的 Argus 還沒結束就開出
+//! 第二個實體，Dock 會把新實體放成另一個圖示。所以由 `relaunch_after_update` 先起一個背景
+//! shell 等目前的程序結束，再用不加 `-n` 的 `open` 開同一個 App。
 
+use tauri::AppHandle;
 use tauri::Manager;
 use tauri::ResourceId;
 use tauri::Webview;
@@ -30,6 +35,24 @@ pub async fn install_update(webview: Webview, rid: ResourceId) -> Result<(), Str
         }
     }
     update.install(&bytes).map_err(|e| e.to_string())
+}
+
+/// 裝好更新後重開 Argus。macOS 從 .app 執行時，等目前的程序結束才開新版，
+/// 新版才會接回 Dock 上釘選的圖示；其他情況用 Tauri 的重開。
+#[tauri::command]
+pub fn relaunch_after_update(app: AppHandle) {
+    #[cfg(target_os = "macos")]
+    match current_bundle().and_then(|bundle| {
+        let open = std::path::Path::new("/usr/bin/open");
+        macos::open_after_exit(std::process::id(), &bundle, open).map_err(|e| e.to_string())
+    }) {
+        Ok(()) => {
+            app.exit(0);
+            return;
+        }
+        Err(e) => eprintln!("無法等結束後再重開，改用 Tauri 重開：{e}"),
+    }
+    app.restart();
 }
 
 #[cfg(target_os = "macos")]
@@ -85,6 +108,30 @@ mod macos {
         // 讓 LaunchServices 重新讀 Info.plist（版本號等）
         let _ = std::process::Command::new("touch").arg(bundle).status();
         Ok(())
+    }
+
+    /// 起一個背景 shell：等 `pid` 結束（最多約 30 秒）後執行 `opener bundle`。
+    /// shell 自成一個 process group、stdio 接 /dev/null，Argus 結束時不會被一起帶走。
+    pub fn open_after_exit(pid: u32, bundle: &Path, opener: &Path) -> std::io::Result<()> {
+        use std::os::unix::process::CommandExt;
+        use std::process::{Command, Stdio};
+        const SCRIPT: &str = r#"i=0
+while kill -0 "$1" 2>/dev/null && [ "$i" -lt 150 ]; do sleep 0.2; i=$((i+1)); done
+sleep 0.3
+exec "$3" "$2""#;
+        Command::new("/bin/sh")
+            .arg("-c")
+            .arg(SCRIPT)
+            .arg("sh")
+            .arg(pid.to_string())
+            .arg(bundle)
+            .arg(opener)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .spawn()
+            .map(|_| ())
     }
 
     /// 解開 tar.gz，去掉最外層的 `Argus.app/`，只接受一般的相對路徑。
@@ -163,6 +210,29 @@ mod macos {
             fs::write(bundle.join("Contents/Info.plist"), "old").unwrap();
             fs::write(bundle.join("Contents/MacOS/argus"), "old-bin").unwrap();
             bundle
+        }
+
+        #[test]
+        fn opens_bundle_only_after_process_exits() {
+            use std::time::{Duration, Instant};
+            let root = tempfile::tempdir().unwrap();
+            let marker = root.path().join("opened");
+            let mut old = std::process::Command::new("/bin/sleep")
+                .arg("1")
+                .spawn()
+                .unwrap();
+
+            // 用 touch 代替 open：檔案出現就代表「重開」了
+            open_after_exit(old.id(), &marker, Path::new("/usr/bin/touch")).unwrap();
+            std::thread::sleep(Duration::from_millis(500));
+            assert!(!marker.exists(), "舊程序還在就先重開了");
+
+            old.wait().unwrap();
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !marker.exists() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            assert!(marker.exists(), "舊程序結束後沒有重開");
         }
 
         #[test]

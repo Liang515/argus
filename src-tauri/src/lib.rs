@@ -177,7 +177,6 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_process::init())
         .manage(pty::PtyManager::new(
             integration
                 .inspect_err(|e| eprintln!("Claude 狀態整合安裝失敗：{e}"))
@@ -212,6 +211,7 @@ pub fn run() {
             paths::open_path,
             theme::terminal_app_theme,
             updater::install_update,
+            updater::relaunch_after_update,
             project::watch_project,
             project::unwatch_project,
             confirm_quit,
