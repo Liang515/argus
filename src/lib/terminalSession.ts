@@ -323,8 +323,10 @@ export class TerminalSession {
     void invoke<string[]>("clipboard_file_paths")
       .catch(() => [])
       .then((paths) => {
+        // 文字是空的（例如剪貼簿只有截圖）也要送：xterm 會送出空的 bracketed paste，
+        // Claude Code 收到後才會去讀剪貼簿裡的圖片
         const data = paths.length > 0 ? pastedPaths(paths) : text;
-        if (data && this.running) this.term.paste(data);
+        if (this.running) this.term.paste(data);
       });
   }
 
