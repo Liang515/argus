@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask, message, open } from "@tauri-apps/plugin-dialog";
 import type { Update } from "@tauri-apps/plugin-updater";
@@ -26,6 +27,7 @@ import { nextFontSize, parseFontSize } from "./lib/fontSize";
 import { pushRecent } from "./lib/fuzzy";
 import { type HandoffPhase, handoffNext, isHandoffPrompt } from "./lib/handoff";
 import { keys, type Lang, lang, setLang, t, translateError } from "./lib/i18n";
+import { pastedPaths } from "./lib/pastePaths";
 import { isMac } from "./lib/platform";
 import {
   type EditorInfo,
@@ -231,6 +233,16 @@ export default function App() {
       sessions.current.set(tab.id, session);
     }
     return session;
+  }, []);
+
+  // 把檔案拖進視窗：在目前分頁貼上完整路徑（和 macOS「終端機」一樣），Claude Code 會讀出圖片
+  useEffect(() => {
+    const unlisten = getCurrentWebview().onDragDropEvent(({ payload }) => {
+      if (payload.type !== "drop" || payload.paths.length === 0) return;
+      const id = latest.current.activeId;
+      if (id) sessions.current.get(id)?.paste(pastedPaths(payload.paths));
+    });
+    return () => void unlisten.then((stop) => stop());
   }, []);
 
   useEffect(() => {

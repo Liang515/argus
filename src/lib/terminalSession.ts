@@ -19,6 +19,7 @@ import {
 } from "./filePaths";
 import { DEFAULT_FONT_SIZE } from "./fontSize";
 import { t } from "./i18n";
+import { pastedPaths } from "./pastePaths";
 import { ShellReadyQueue } from "./pendingInput";
 import { isMac } from "./platform";
 import { openPath } from "./project";
@@ -186,6 +187,9 @@ export class TerminalSession {
       return true;
     });
 
+    // 比 xterm 先收到 paste：剪貼簿裡是 Finder 複製的檔案時改貼完整路徑（WebView 只給檔名）
+    this.element.addEventListener("paste", (e) => this.handlePaste(e), true);
+
     this.term.attachCustomKeyEventHandler((e) => {
       // App 快捷鍵不送進 shell，交給 window 上的監聽處理
       if (shortcutAction(e)) return false;
@@ -298,6 +302,30 @@ export class TerminalSession {
       window.setTimeout(() => this.send("\r"), ENTER_DELAY_MS);
     }
     this.focus();
+  }
+
+  /** 把文字當成貼上送進終端機（程式開了 bracketed paste 時會包起來），例如拖進來的檔案路徑。 */
+  paste(text: string) {
+    if (!text || !this.running) return;
+    this.term.paste(text);
+    this.focus();
+  }
+
+  /**
+   * Finder 複製檔案時，剪貼簿的文字只有檔名，圖片則是檔案圖示；改貼完整路徑，
+   * agent（Claude Code）才讀得到真正的檔案。沒有檔案時照常貼文字。
+   */
+  private handlePaste(e: ClipboardEvent) {
+    if (!isMac) return;
+    const text = e.clipboardData?.getData("text/plain") ?? "";
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    void invoke<string[]>("clipboard_file_paths")
+      .catch(() => [])
+      .then((paths) => {
+        const data = paths.length > 0 ? pastedPaths(paths) : text;
+        if (data && this.running) this.term.paste(data);
+      });
   }
 
   /**

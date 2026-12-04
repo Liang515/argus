@@ -77,6 +77,8 @@ dependencies = [
  "flate2",
  "libc",
  "notify",
+ "objc2-app-kit",
+ "objc2-foundation",
  "plist",
  "portable-pty",
  "serde",

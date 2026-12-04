@@ -5,6 +5,7 @@ mod git;
 mod handoff;
 mod hook;
 mod integration;
+mod pasteboard;
 mod paths;
 mod project;
 mod pty;
@@ -207,6 +208,7 @@ pub fn run() {
             project::add_handoff_protocol,
             project::global_handoff_protocol,
             handoff::handoff_mark,
+            pasteboard::clipboard_file_paths,
             paths::resolve_paths,
             paths::open_path,
             theme::terminal_app_theme,
