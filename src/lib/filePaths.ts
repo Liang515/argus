@@ -152,6 +152,17 @@ export function lineText(cells: CellLike[]): { text: string; col: number[]; widt
 export const URL_REGEX =
   /(https?|HTTPS?):[/]{2}[^\s"'!*(){}|\\^<>`\u3000-\u303f\uff00-\uffef]*[^\s"':,.!?{}|\\^~[\]`()<>\u3000-\u303f\uff00-\uffef]/;
 
+/**
+ * OSC 8 開頭（`params;uri`）標的網址是不是把後面的中文也吃進去了。Claude Code 會把回覆裡的網址
+ * 標成 OSC 8 連結，但它判斷網址時一路吃到空白，例如 `…/sign-in，按「使用` 整段都變成連結，
+ * 底線過長、點了也打開錯的網址。這種連結就不建立，改由 URL_REGEX（在全形標點結束）找出正確的網址。
+ */
+export function isProseUrlHyperlink(data: string): boolean {
+  const uri = data.slice(data.indexOf(";") + 1);
+  if (!/^https?:\/\//i.test(uri)) return false;
+  return URL_REGEX.exec(uri)?.[0] !== uri;
+}
+
 const HASH_LINE = /^#L([1-9]\d*)(?:(?:C|:)([1-9]\d*))?(?:-L?\d+(?:(?:C|:)\d+)?)?$/i;
 
 function homePath(rest: string, os: Platform): string | null {

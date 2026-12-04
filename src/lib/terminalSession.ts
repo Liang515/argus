@@ -13,6 +13,7 @@ import { handleEditKeyEvent } from "./editKeys";
 import {
   findPathCandidates,
   hyperlinkTarget,
+  isProseUrlHyperlink,
   lineText,
   pickExisting,
   URL_REGEX,
@@ -175,6 +176,9 @@ export class TerminalSession {
     this.term.registerLinkProvider({
       provideLinks: (y, callback) => void this.pathLinks(y).then(callback),
     });
+    // 把後面中文也吃進去的 OSC 8 網址連結不建立（回傳 true 就不交給 xterm），
+    // 改由 WebLinksAddon 找出正確範圍的網址；其他 OSC 8 照常交給 xterm
+    this.term.parser.registerOscHandler(8, (data) => isProseUrlHyperlink(data));
     this.term.parser.registerOscHandler(DECK_OSC, (data) => {
       this.handleHookOsc(data);
       return true;

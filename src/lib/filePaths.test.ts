@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   findPathCandidates,
   hyperlinkTarget,
+  isProseUrlHyperlink,
   lineText,
   pickExisting,
   URL_REGEX,
@@ -195,5 +196,24 @@ describe("URL_REGEX（一般文字裡的網址）", () => {
       "https://zh.wikipedia.org/wiki/台北",
     ]);
     expect(urls("see https://example.com/a?b=1.")).toEqual(["https://example.com/a?b=1"]);
+  });
+});
+
+describe("isProseUrlHyperlink（Claude Code 把網址後面的中文也標進 OSC 8 連結）", () => {
+  const osc = (uri: string) => `id=1;${uri}`;
+
+  it("網址後面黏著全形標點和中文時要丟掉，交給一般網址偵測", () => {
+    expect(
+      isProseUrlHyperlink(osc("https://todo-list-tau-three-61.vercel.app/auth/sign-in，按「使用")),
+    ).toBe(true);
+    expect(isProseUrlHyperlink(";http://localhost:8777。")).toBe(true);
+  });
+
+  it("正常的連結照常保留", () => {
+    expect(isProseUrlHyperlink(";https://example.com/a?b=1")).toBe(false);
+    expect(isProseUrlHyperlink(";https://zh.wikipedia.org/wiki/台北")).toBe(false);
+    expect(isProseUrlHyperlink(";file:///Users/me/a.ts")).toBe(false);
+    expect(isProseUrlHyperlink(";")).toBe(false);
+    expect(isProseUrlHyperlink("")).toBe(false);
   });
 });
