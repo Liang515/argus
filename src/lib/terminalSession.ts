@@ -60,6 +60,23 @@ export function setDefaultTerminalTheme(theme: ITheme) {
 /** 新開的分頁用目前的字體大小（⌘＋／⌘－ 調整時更新）。 */
 let currentFontSize = DEFAULT_FONT_SIZE;
 
+const TERMINAL_FONT = '"SF Mono", Menlo, Monaco, "PingFang TC", monospace';
+/** 字型最多等這麼久；載不到就照常開，用備用字型。 */
+const FONT_WAIT_MS = 1000;
+let terminalFontReady: Promise<void> | null = null;
+
+/**
+ * WebView 第一次用到 SF Mono 才載入。xterm 開啟時若還沒載好，會用 Menlo 量字寬、
+ * 建 WebGL 字形快取，之後也不會更新，所以第一個分頁的字會比其他分頁寬、細。
+ */
+function waitForTerminalFont(): Promise<void> {
+  terminalFontReady ??= Promise.race([
+    document.fonts.load(`${currentFontSize}px "SF Mono"`).then(() => {}),
+    new Promise<void>((resolve) => window.setTimeout(resolve, FONT_WAIT_MS)),
+  ]).catch(() => {});
+  return terminalFontReady;
+}
+
 export function setDefaultFontSize(size: number) {
   currentFontSize = size;
 }
@@ -79,6 +96,10 @@ export class TerminalSession {
   private readonly term: Terminal;
   private readonly fitAddon = new FitAddon();
   private opened = false;
+  /** 已經掛上 DOM、正在等字型載入後開啟 */
+  private opening = false;
+  /** 開啟前就被要求 focus（切到這個分頁），開好後補上 */
+  private focusOnOpen = false;
   private running = false;
   private disposed = false;
   private status: ClaudeStatus = "off";
@@ -116,7 +137,7 @@ export class TerminalSession {
     this.element.style.height = "100%";
     this.term = new Terminal({
       allowProposedApi: true,
-      fontFamily: '"SF Mono", Menlo, Monaco, "PingFang TC", monospace',
+      fontFamily: TERMINAL_FONT,
       fontSize: currentFontSize,
       lineHeight: 1.15,
       scrollback: 10000,
@@ -218,7 +239,13 @@ export class TerminalSession {
   /** 第一次掛到 DOM 時才開啟 xterm 與 PTY（需要實際尺寸）。 */
   attach(host: HTMLElement) {
     if (this.element.parentElement !== host) host.appendChild(this.element);
-    if (this.opened || this.disposed) return;
+    if (this.opening || this.opened || this.disposed) return;
+    this.opening = true;
+    void waitForTerminalFont().then(() => this.open());
+  }
+
+  private open() {
+    if (this.disposed) return;
     this.opened = true;
     this.term.open(this.element);
     try {
@@ -229,6 +256,7 @@ export class TerminalSession {
       // WebGL 不可用時退回預設 DOM renderer
     }
     this.fit();
+    if (this.focusOnOpen) this.term.focus();
     void this.start();
   }
 
@@ -238,6 +266,10 @@ export class TerminalSession {
   }
 
   focus() {
+    if (!this.opened) {
+      this.focusOnOpen = true;
+      return;
+    }
     this.term.focus();
   }
 
