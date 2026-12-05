@@ -1055,6 +1055,7 @@ export default function App() {
         updating={updating}
         onUpdate={() => void applyUpdate()}
         sidebarHidden={!sidebarOpen}
+        compact={sidebar.narrow}
         onShowSidebar={flipSidebar}
       />
       <div className="flex min-h-0 flex-1">

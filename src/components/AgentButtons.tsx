@@ -8,7 +8,7 @@ import {
   FileCheck,
   History,
   Loader2,
-  Plus,
+  SquarePen,
   Terminal,
   X,
 } from "lucide-react";
@@ -38,6 +38,8 @@ interface Props {
   handoff?: HandoffPhase;
   onHandoffClear: () => void;
   onHandoffCancel: () => void;
+  /** 視窗窄：「切換對話」「接續」只留圖示 */
+  compact: boolean;
 }
 
 const MenuActions = createContext<{
@@ -72,6 +74,11 @@ export function AgentButtons(props: Props) {
   );
 }
 
+/** 只剩圖示時，提示第一行補上按鈕名稱。 */
+function withName(name: string | false, title: string) {
+  return name ? `${name}\n${title}` : title;
+}
+
 function AgentButtonsInner({
   status,
   running,
@@ -81,6 +88,7 @@ function AgentButtonsInner({
   handoff,
   onHandoffClear,
   onHandoffCancel,
+  compact,
 }: Props) {
   const mode = buttonMode(status, running);
   const inSession = AGENTS[running].inSession;
@@ -104,7 +112,7 @@ function AgentButtonsInner({
             className={`${BUTTON} text-deck-text`}
             title={t("agent.handoffClearTitle", { cmd: inSession.newChat })}
           >
-            <Plus size={13} className="text-deck-accent" />
+            <SquarePen size={13} className="text-deck-accent" />
             {t("agent.handoffClear")}
           </button>
         )}
@@ -130,20 +138,21 @@ function AgentButtonsInner({
           className={`${BUTTON} text-deck-text`}
           title={t("agent.newChatTitle", { cmd: inSession.newChat })}
         >
-          <Plus size={13} className="text-deck-accent" />
+          <SquarePen size={13} className="text-deck-accent" />
           {t("agent.newChat")}
         </button>
         <button
           type="button"
           onClick={() => onAction("resume")}
           className={`${BUTTON} text-deck-muted hover:text-deck-text`}
-          title={t("agent.switchTitle", {
-            agent: AGENTS[running].label,
-            cmd: inSession.switchChat,
-          })}
+          aria-label={t("agent.switch")}
+          title={withName(
+            compact && t("agent.switch"),
+            t("agent.switchTitle", { agent: AGENTS[running].label, cmd: inSession.switchChat }),
+          )}
         >
           <History size={13} />
-          {t("agent.switch")}
+          {!compact && t("agent.switch")}
         </button>
         <NewTabMenu installed={installed} onPick={(agent) => onAction("new", agent)} />
       </div>
@@ -203,10 +212,14 @@ function AgentButtonsInner({
         type="button"
         onClick={() => onAction("resume", preferred)}
         className={`${BUTTON} text-deck-muted hover:text-deck-text`}
-        title={t("agent.resumeTitle", { agent: label, cmd: AGENTS[preferred].resume })}
+        aria-label={t("agent.resume")}
+        title={withName(
+          compact && t("agent.resume"),
+          t("agent.resumeTitle", { agent: label, cmd: AGENTS[preferred].resume }),
+        )}
       >
         <History size={13} />
-        {t("agent.resume")}
+        {!compact && t("agent.resume")}
       </button>
     </div>
   );

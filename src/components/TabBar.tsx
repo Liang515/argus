@@ -87,6 +87,8 @@ interface Props {
   onUpdate: () => void;
   /** 側欄收著（手動或視窗太窄），就在右上角放一個展開按鈕 */
   sidebarHidden: boolean;
+  /** 視窗窄，agent 按鈕收成圖示 */
+  compact: boolean;
   onShowSidebar: () => void;
 }
 
@@ -117,6 +119,7 @@ export function TabBar({
   updating,
   onUpdate,
   sidebarHidden,
+  compact,
   onShowSidebar,
 }: Props) {
   const activeStatus = activeId ? (statuses[activeId] ?? "off") : "off";
@@ -339,6 +342,7 @@ export function TabBar({
           handoff={handoff}
           onHandoffClear={onHandoffClear}
           onHandoffCancel={onHandoffCancel}
+          compact={compact}
         />
       )}
       <button
