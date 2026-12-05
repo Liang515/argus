@@ -28,6 +28,8 @@ import {
   backgroundSessionId,
   type ClaudeStatus,
   DECK_OSC,
+  isPromptAnswer,
+  looksLikeAgyPermissionPrompt,
   looksLikePermissionPrompt,
   parseArgusOsc,
   stripAnsi,
@@ -44,6 +46,8 @@ const ATTACH_RETRY_MS = 200;
 
 /** 備援偵測保留的尾端文字長度，避免提示字被切在兩批輸出之間。 */
 const FALLBACK_TAIL = 300;
+/** agy 確認畫面的標題和選單之間隔著整段指令，保留長一點。 */
+const AGY_PROMPT_TAIL = 4000;
 
 const ACTIVITY_TAG = "argus-activity;";
 
@@ -113,6 +117,9 @@ export class TerminalSession {
   private lastLaunched: AgentId = "claude";
   /** 收過 hook 訊號後就以 hook 為準，不再用文字比對。 */
   private hooksSeen = false;
+  /** 目前的「等待確認」是從畫面文字看出來的 agy 確認選單（不是 hook 送的） */
+  private agyPromptShown = false;
+  private agyTail = "";
   private readonly decoder = new TextDecoder();
   private tail = "";
   /** shell 印出 prompt 就緒前先排隊，避免指令在 ZLE 啟動前被 kernel echo 成多餘一行與反白 %。 */
@@ -216,6 +223,8 @@ export class TerminalSession {
     });
     this.term.onData((data) => {
       if (!this.hooksSeen && this.status === "needs-input") this.setStatus("off");
+      // 回答了 agy 的確認就回到執行中，不必等指令跑完的 hook
+      if (this.agyPromptShown && isPromptAnswer(data)) this.setStatus("running", "agy");
       if (this.running) this.send(data);
       else if (data === "\r") void this.start();
     });
@@ -240,6 +249,7 @@ export class TerminalSession {
       this.hooksSeen = true;
       // 有 hook 事件代表 Claude 已經在這個分頁跑起來了，不必再等「背景執行中」的訊息
       this.resumeWatchUntil = 0;
+      this.agyTail = "";
       this.setStatus(parsed.status, parsed.agent);
     }
   }
@@ -442,6 +452,7 @@ export class TerminalSession {
 
   /** agent 預設 Claude：文字備援偵測只認得 Claude 的權限提示。 */
   private setStatus(status: ClaudeStatus, agent: AgentId = "claude") {
+    this.agyPromptShown = false;
     if (status === this.status && agent === this.agent) return;
     this.status = status;
     this.agent = agent;
@@ -450,11 +461,17 @@ export class TerminalSession {
 
   private receive(data: unknown) {
     const bytes = toBytes(data);
-    this.term.write(bytes);
     const watching = Date.now() < this.resumeWatchUntil;
-    if (this.hooksSeen && !watching && this.readyQueue.isReady) return;
+    // agy 沒有「等待確認」的 hook 事件：agy 在跑時仍要看畫面有沒有跳出確認選單
+    const agy = this.hooksSeen && this.agent === "agy";
+    if (this.hooksSeen && !watching && !agy && this.readyQueue.isReady) {
+      this.term.write(bytes);
+      return;
+    }
     const text = typeof bytes === "string" ? bytes : this.decoder.decode(bytes, { stream: true });
     const chunk = stripAnsi(text);
+    // 同一批輸出裡的 hook 燈號（OSC）要等 xterm 解析完才生效，畫面比對排在它之後
+    this.term.write(bytes, agy ? () => this.watchAgyPrompt(chunk) : undefined);
     if (!this.readyQueue.isReady) this.readyQueue.noteOutput(chunk);
     if (watching) {
       this.resumeTail = (this.resumeTail + chunk).slice(-FALLBACK_TAIL);
@@ -472,6 +489,17 @@ export class TerminalSession {
       this.tail = "";
     } else {
       this.tail = plain.slice(-FALLBACK_TAIL);
+    }
+  }
+
+  /** agy 執行中跳出權限確認時亮紅燈（hook 不會通知）。 */
+  private watchAgyPrompt(chunk: string) {
+    if (this.agent !== "agy" || this.status !== "running") return;
+    this.agyTail = (this.agyTail + chunk).slice(-AGY_PROMPT_TAIL);
+    if (looksLikeAgyPermissionPrompt(this.agyTail)) {
+      this.agyTail = "";
+      this.setStatus("needs-input", "agy");
+      this.agyPromptShown = true;
     }
   }
 

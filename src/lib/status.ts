@@ -31,7 +31,13 @@ export function stripAnsi(text: string): string {
 }
 
 const PERMISSION_PROMPT =
-  /Do you want to (?:proceed|make this edit|create|allow|run|overwrite)|\[y\/N\]|\[Y\/n\]|\(y\/n\)/i;
+  /Do you want to (?:proceed|make this edit|create|allow|run|overwrite)|Do you trust the contents of this project|\[y\/N\]|\[Y\/n\]|\(y\/n\)/i;
+
+/**
+ * agy 的權限確認畫面：標題後接選單操作說明（`↑/↓ Navigate`）。agy 沒有「等待確認」的 hook 事件，
+ * 只能看畫面；兩段都要出現才算，模型回覆裡剛好提到其中一段時不會誤判。
+ */
+const AGY_PERMISSION_PROMPT = /Requesting permission for:[\s\S]{0,3000}?↑\/↓ Navigate/;
 
 /**
  * `claude --resume` 遇到已經在背景執行的對話時會拒絕，印出
@@ -49,6 +55,16 @@ export function backgroundSessionId(plainText: string): string | null {
 /** 備援偵測：沒有 hook 時（例如不是 zsh），從輸出文字判斷是否在等使用者確認。 */
 export function looksLikePermissionPrompt(plainText: string): boolean {
   return PERMISSION_PROMPT.test(plainText);
+}
+
+/** agy 執行中時，從輸出文字判斷是否跳出了權限確認。 */
+export function looksLikeAgyPermissionPrompt(plainText: string): boolean {
+  return AGY_PERMISSION_PROMPT.test(plainText);
+}
+
+/** 使用者在確認選單裡做了選擇（Enter、數字選項、Esc 取消）；上下鍵移動、Tab 修改指令不算。 */
+export function isPromptAnswer(data: string): boolean {
+  return data.includes("\r") || /^[1-9]$/.test(data) || data === "\x1b";
 }
 
 const STATUS_TEXT: Record<Exclude<ClaudeStatus, "off">, MessageKey> = {

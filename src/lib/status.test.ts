@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { t } from "./i18n";
 import {
   backgroundSessionId,
+  isPromptAnswer,
+  looksLikeAgyPermissionPrompt,
   looksLikePermissionPrompt,
   parseArgusOsc,
   statusLabel,
@@ -46,8 +48,42 @@ describe("looksLikePermissionPrompt", () => {
     expect(looksLikePermissionPrompt(stripAnsi(raw))).toBe(true);
     expect(looksLikePermissionPrompt("Overwrite file? [y/N]")).toBe(true);
   });
+  it("辨識 agy 第一次進資料夾時的信任確認", () => {
+    expect(looksLikePermissionPrompt("Do you trust the contents of this project?")).toBe(true);
+  });
   it("一般輸出不誤判", () => {
     expect(looksLikePermissionPrompt("npm install finished, 0 vulnerabilities")).toBe(false);
+  });
+});
+
+describe("looksLikeAgyPermissionPrompt", () => {
+  // 實際擷取自 agy 1.5.25（--mode accept-edits 跑 echo）的確認畫面
+  const prompt =
+    "\x1b[1mRequesting permission for:\x1b[m\r\n   \x1b[2mecho argus-probe\x1b[m\r\n" +
+    "Run this command?\r\n\x1b[94m> 1. Yes, run command\x1b[m\r\n  4. No, cancel\r\n" +
+    "  \x1b[94;1m↑/↓\x1b[90;22m Navigate · \x1b[94;1mtab\x1b[90;22m Amend\x1b[m";
+  it("辨識 agy 執行指令的確認畫面", () => {
+    expect(looksLikeAgyPermissionPrompt(stripAnsi(prompt))).toBe(true);
+  });
+  it("只有標題、還沒畫出選單時不算（選單可能在下一批輸出）", () => {
+    expect(looksLikeAgyPermissionPrompt("Requesting permission for: echo hi")).toBe(false);
+  });
+  it("一般輸出、模型回覆不誤判", () => {
+    expect(looksLikeAgyPermissionPrompt("● Ran (echo argus-probe) (ctrl+o to expand)")).toBe(false);
+    expect(looksLikeAgyPermissionPrompt("↑/↓ Navigate · enter Confirm")).toBe(false);
+  });
+});
+
+describe("isPromptAnswer", () => {
+  it("Enter、數字選項、Esc 算回答", () => {
+    expect(isPromptAnswer("\r")).toBe(true);
+    expect(isPromptAnswer("2")).toBe(true);
+    expect(isPromptAnswer("\x1b")).toBe(true);
+  });
+  it("上下鍵移動選項、Tab 修改指令不算", () => {
+    expect(isPromptAnswer("\x1b[A")).toBe(false);
+    expect(isPromptAnswer("\t")).toBe(false);
+    expect(isPromptAnswer("a")).toBe(false);
   });
 });
 
