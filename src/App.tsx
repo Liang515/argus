@@ -37,6 +37,7 @@ import {
   savePreferredEditor,
 } from "./lib/project";
 import { mergeRecaps, noteActivity, noteStatus, type ProjectRecap, parseRecaps } from "./lib/recap";
+import { resizeSidebar, type SidebarState, sidebarVisible, toggleSidebar } from "./lib/sidebar";
 import type { ClaudeStatus } from "./lib/status";
 import {
   activeAfterClose,
@@ -187,7 +188,12 @@ export default function App() {
   const [recapLoaded, setRecapLoaded] = useState(false);
   const recapLoadedRef = useRef(false);
   recapLoadedRef.current = recapLoaded;
-  const [sidebarOpen, setSidebarOpen] = useState(loadSidebarPref);
+  // 側欄：pref 是使用者選的（會記住），視窗太窄時自動藏起來
+  const [sidebar, setSidebar] = useState<SidebarState>(() =>
+    resizeSidebar({ pref: loadSidebarPref(), narrow: false, peek: false }, window.innerWidth),
+  );
+  const sidebarOpen = sidebarVisible(sidebar);
+  const flipSidebar = useCallback(() => setSidebar(toggleSidebar), []);
   const [themeId, setThemeId] = useState<ThemeId>(loadThemePref);
   const [fontSize, setFontSize] = useState(loadFontSize);
   // 背景是淺色時，側欄的 Markdown 與 Git 狀態要換成深色字
@@ -427,10 +433,20 @@ export default function App() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(SIDEBAR_KEY, sidebarOpen ? "open" : "closed");
+      localStorage.setItem(SIDEBAR_KEY, sidebar.pref ? "open" : "closed");
     } catch {
       // 無法寫入時只是下次不記得，不影響使用
     }
+  }, [sidebar.pref]);
+
+  useEffect(() => {
+    const onResize = () => setSidebar((s) => resizeSidebar(s, window.innerWidth));
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: sidebarOpen 只用來觸發重新排版
+  useEffect(() => {
     // 側欄開關會改變終端機寬度
     requestAnimationFrame(() => {
       for (const s of sessions.current.values()) s.fit();
@@ -810,7 +826,7 @@ export default function App() {
       } else if (action.type === "zoom") {
         const delta = action.delta;
         setFontSize((size) => nextFontSize(size, delta));
-      } else if (action.type === "sidebar") setSidebarOpen((o) => !o);
+      } else if (action.type === "sidebar") flipSidebar();
       else if (action.type === "new") void addTab();
       else if (action.type === "close") {
         if (active) void closeTab(active);
@@ -821,7 +837,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [addTab, closeTab, closePalette, closeRecap, closeHelp, showOverlay]);
+  }, [addTab, closeTab, closePalette, closeRecap, closeHelp, showOverlay, flipSidebar]);
 
   const activeTab = tabs.find((t) => t.id === activeId);
   const labels = useMemo(() => tabLabels(tabs), [tabs]);
@@ -852,7 +868,7 @@ export default function App() {
         id: "sidebar",
         label: sidebarOpen ? t("app.hideSidebar") : t("app.showSidebar"),
         hint: keys("⌘B"),
-        run: () => setSidebarOpen((o) => !o),
+        run: flipSidebar,
       },
       { id: "recap", label: t("recap.title"), hint: keys("⌘J"), run: () => showOverlay("recap") },
       {
@@ -1002,6 +1018,7 @@ export default function App() {
     cancelHandoff,
     installed,
     sidebarOpen,
+    flipSidebar,
     themeId,
     agentAction,
     closeTab,
@@ -1037,6 +1054,8 @@ export default function App() {
         updateVersion={update?.version ?? null}
         updating={updating}
         onUpdate={() => void applyUpdate()}
+        sidebarHidden={!sidebarOpen}
+        onShowSidebar={flipSidebar}
       />
       <div className="flex min-h-0 flex-1">
         <main ref={stageRef} className="relative min-h-0 min-w-0 flex-1">
@@ -1088,6 +1107,7 @@ export default function App() {
             onPickEditor={chooseEditor}
             activity={activities[activeTab.id] ?? EMPTY_ACTIVITY}
             light={lightUi}
+            onCollapse={flipSidebar}
           />
         )}
       </div>

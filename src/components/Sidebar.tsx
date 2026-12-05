@@ -9,6 +9,7 @@ import {
   FileText,
   FolderOpen,
   NotebookPen,
+  PanelRightClose,
   RefreshCw,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -69,9 +70,19 @@ interface Props {
   /** 目前選用的編輯器 */
   editor: EditorInfo | null;
   onPickEditor: (id: string) => void;
+  onCollapse: () => void;
 }
 
-export function Sidebar({ tab, status, editors, editor, onPickEditor, activity, light }: Props) {
+export function Sidebar({
+  tab,
+  status,
+  editors,
+  editor,
+  onPickEditor,
+  activity,
+  light,
+  onCollapse,
+}: Props) {
   const tones = light ? TONE_CLASS_LIGHT : TONE_CLASS;
   const [view, setView] = useState<View>("activity");
   const { id, path } = tab;
@@ -149,6 +160,15 @@ export function Sidebar({ tab, status, editors, editor, onPickEditor, activity, 
         >
           <FolderOpen size={14} />
           {keys("Finder")}
+        </button>
+        <button
+          type="button"
+          aria-label={t("app.hideSidebar")}
+          title={`${t("app.hideSidebar")} (${keys("⌘B")})`}
+          onClick={onCollapse}
+          className="flex shrink-0 items-center justify-center rounded-md px-1.5 text-deck-muted hover:bg-deck-hover hover:text-deck-text"
+        >
+          <PanelRightClose size={14} />
         </button>
       </section>
 

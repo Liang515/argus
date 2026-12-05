@@ -1,4 +1,12 @@
-import { ArrowUpCircle, ChevronDown, GitBranch, Keyboard, Plus, X } from "lucide-react";
+import {
+  ArrowUpCircle,
+  ChevronDown,
+  GitBranch,
+  Keyboard,
+  PanelRightOpen,
+  Plus,
+  X,
+} from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AgentId, AgentIntent } from "../lib/agents";
 import type { CustomAgent } from "../lib/customAgents";
@@ -6,7 +14,14 @@ import type { HandoffPhase } from "../lib/handoff";
 import { keys, t } from "../lib/i18n";
 import { isMac } from "../lib/platform";
 import { type ClaudeStatus, statusLabel } from "../lib/status";
-import { dropIndex, hiddenTabIds, overflowAlerts, scrollDelta, type Tab } from "../lib/tabs";
+import {
+  dropIndex,
+  hiddenTabIds,
+  overflowAlerts,
+  scrollDelta,
+  type Tab,
+  tabsShowingBranch,
+} from "../lib/tabs";
 import { AgentButtons } from "./AgentButtons";
 
 const DOT_CLASS: Record<Exclude<ClaudeStatus, "off">, string> = {
@@ -70,6 +85,9 @@ interface Props {
   updateVersion: string | null;
   updating: boolean;
   onUpdate: () => void;
+  /** 側欄收著（手動或視窗太窄），就在右上角放一個展開按鈕 */
+  sidebarHidden: boolean;
+  onShowSidebar: () => void;
 }
 
 export function TabBar({
@@ -98,9 +116,12 @@ export function TabBar({
   updateVersion,
   updating,
   onUpdate,
+  sidebarHidden,
+  onShowSidebar,
 }: Props) {
   const activeStatus = activeId ? (statuses[activeId] ?? "off") : "off";
   const activeIndex = activeId ? tabs.findIndex((t) => t.id === activeId) : -1;
+  const withBranch = tabsShowingBranch(tabs, activeId);
   const scrollerRef = useRef<HTMLDivElement>(null);
   const [hidden, setHidden] = useState<string[]>([]);
   const hiddenRef = useRef<string[]>([]);
@@ -220,7 +241,7 @@ export function TabBar({
       >
         {tabs.map((tab, i) => {
           const active = tab.id === activeId;
-          const branch = branches[tab.id];
+          const branch = withBranch.has(tab.id) ? branches[tab.id] : null;
           return (
             <div
               key={tab.id}
@@ -233,7 +254,7 @@ export function TabBar({
                   ? "bg-deck-hover text-deck-text shadow-[inset_0_0_0_1px_var(--color-deck-border)]"
                   : "text-deck-muted hover:bg-deck-hover/60 hover:text-deck-text"
               }`}
-              title={`${tab.path}${i < 9 ? `  (${keys(`⌘${i + 1}`)})` : ""}\n${t("tab.dragHint")}`}
+              title={`${tab.path}${branches[tab.id] ? `  ⑂ ${branches[tab.id]}` : ""}${i < 9 ? `  (${keys(`⌘${i + 1}`)})` : ""}\n${t("tab.dragHint")}`}
             >
               <button
                 type="button"
@@ -329,6 +350,17 @@ export function TabBar({
       >
         <Keyboard size={15} />
       </button>
+      {sidebarHidden && activeId && (
+        <button
+          type="button"
+          aria-label={t("app.showSidebar")}
+          title={`${t("app.showSidebar")} (${keys("⌘B")})`}
+          onClick={onShowSidebar}
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-deck-muted hover:bg-deck-hover hover:text-deck-text"
+        >
+          <PanelRightOpen size={15} />
+        </button>
+      )}
     </header>
   );
 }

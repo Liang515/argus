@@ -12,6 +12,7 @@ import {
   type Tab,
   tabLabels,
   tabName,
+  tabsShowingBranch,
 } from "./tabs";
 
 // 沒指定平台的測試用 macOS 規則；CI 也在 Windows 上跑，不能依跑測試的機器而定
@@ -270,5 +271,28 @@ describe("Windows 快捷鍵（Ctrl+Shift，同 Windows Terminal）", () => {
         "mac",
       ),
     ).toBeNull();
+  });
+});
+
+describe("tabsShowingBranch", () => {
+  const tab = (id: string, path: string): Tab => ({ id, path });
+
+  it("只有目前分頁顯示分支", () => {
+    const tabs = [tab("a", "/x/argus"), tab("b", "/x/typhoon-cast"), tab("c", "/x/riskmap")];
+    expect([...tabsShowingBranch(tabs, "b")]).toEqual(["b"]);
+  });
+
+  it("同名專案（例如 worktree）都保留分支", () => {
+    const tabs = [tab("a", "/x/argus"), tab("b", "/wt/argus"), tab("c", "/x/riskmap")];
+    expect([...tabsShowingBranch(tabs, "c")].sort()).toEqual(["a", "b", "c"]);
+  });
+
+  it("同一個資料夾開兩個分頁不顯示分支（分支一樣，已用 ② 區分）", () => {
+    const tabs = [tab("a", "/x/site"), tab("b", "/x/argus"), tab("c", "/x/site")];
+    expect([...tabsShowingBranch(tabs, "b")]).toEqual(["b"]);
+  });
+
+  it("沒有目前分頁時只看同名", () => {
+    expect(tabsShowingBranch([tab("a", "/x/argus")], null).size).toBe(0);
   });
 });

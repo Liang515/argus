@@ -50,6 +50,26 @@ export function tabLabels(tabs: Tab[]): Record<string, string> {
   return labels;
 }
 
+/**
+ * 分頁列上哪些分頁要顯示分支名：目前分頁，以及跟別的分頁同名、但資料夾不同的專案（例如 worktree）。
+ * 同一個資料夾開兩個分頁時分支一定一樣，已經用 ② 區分，不用顯示。
+ * 其他分頁省掉分支名，窄視窗時才排得下更多分頁。
+ */
+export function tabsShowingBranch(tabs: Tab[], activeId: string | null): Set<string> {
+  const pathsByName = new Map<string, Set<string>>();
+  for (const tab of tabs) {
+    const name = tabName(tab.path);
+    const paths = pathsByName.get(name) ?? new Set<string>();
+    paths.add(tab.path);
+    pathsByName.set(name, paths);
+  }
+  return new Set(
+    tabs
+      .filter((tab) => tab.id === activeId || (pathsByName.get(tabName(tab.path))?.size ?? 0) > 1)
+      .map((tab) => tab.id),
+  );
+}
+
 /** App 層級快捷鍵；回傳 null 代表交給終端機處理。macOS 用 ⌘，Windows 用 Ctrl+Shift（見 platform.ts）。 */
 export function shortcutAction(e: KeyLike, target: Platform = platform): ShortcutAction | null {
   return target === "mac" ? macShortcut(e) : windowsShortcut(e);
