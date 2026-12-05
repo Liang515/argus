@@ -7,12 +7,16 @@ import type { ClaudeStatus } from "./status";
  */
 export type HandoffPhase = "writing" | "confirm";
 
+/** 交接指令前面可以先回一句的短應答詞，例如「ok 交接」「好，交接」。 */
+const ACK = String.raw`(?:ok(?:ay)?\b|好的?|嗯|那|可以|沒問題|行)[\s,，、。.!！~～]*`;
+const HANDOFF_PROMPT = new RegExp(String.raw`^\s*(?:${ACK})?(?:\/handoff\b|交接|hand ?off\b)`, "i");
+
 /**
- * 送出的訊息是不是交接指令：`/handoff`、「交接…」或「handoff…」開頭。
+ * 送出的訊息是不是交接指令：`/handoff`、「交接…」或「handoff…」開頭，前面可以先有一句短應答詞。
  * 誤判（例如問「交接規則怎麼加」）只會多一個「清除對話」選項，不按就沒事。
  */
 export function isHandoffPrompt(text: string): boolean {
-  return /^\s*(?:\/handoff\b|交接|hand ?off\b)/i.test(text);
+  return HANDOFF_PROMPT.test(text);
 }
 
 /**

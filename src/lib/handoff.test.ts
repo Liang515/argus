@@ -10,11 +10,27 @@ describe("isHandoffPrompt", () => {
     expect(isHandoffPrompt("Handoff: update HANDOFF.md")).toBe(true);
     expect(isHandoffPrompt("hand off please")).toBe(true);
   });
+  it("前面先回一句短的應答詞也算", () => {
+    expect(isHandoffPrompt("ok 交接")).toBe(true);
+    expect(isHandoffPrompt("OK，交接")).toBe(true);
+    expect(isHandoffPrompt("好 交接")).toBe(true);
+    expect(isHandoffPrompt("好，交接")).toBe(true);
+    expect(isHandoffPrompt("好的交接")).toBe(true);
+    expect(isHandoffPrompt("那交接吧")).toBe(true);
+    expect(isHandoffPrompt("可以，交接")).toBe(true);
+    expect(isHandoffPrompt("嗯 交接")).toBe(true);
+    expect(isHandoffPrompt("沒問題 交接")).toBe(true);
+    expect(isHandoffPrompt("ok /handoff")).toBe(true);
+    expect(isHandoffPrompt("okay, handoff")).toBe(true);
+  });
   it("其他訊息不算", () => {
     expect(isHandoffPrompt("幫我寫交接")).toBe(false);
     expect(isHandoffPrompt("/handoffs")).toBe(false);
     expect(isHandoffPrompt("handoffs are great")).toBe(false);
     expect(isHandoffPrompt("修 bug")).toBe(false);
+    expect(isHandoffPrompt("好像交接沒寫完")).toBe(false);
+    expect(isHandoffPrompt("ok 幫我寫交接")).toBe(false);
+    expect(isHandoffPrompt("okhandoff")).toBe(false);
   });
 });
 
