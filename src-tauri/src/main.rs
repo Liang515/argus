@@ -7,6 +7,7 @@ fn main() {
     match args.first().map(String::as_str) {
         Some("--hook-summary") => return argus_lib::hook_summary_main(),
         Some("--handoff-context") => return argus_lib::handoff_context_main(),
+        Some("--handoff-prompt") => return argus_lib::handoff_prompt_main(),
         // Windows 的狀態 hook（見 hook.rs）
         Some("--hook") => return argus_lib::hook_main(&args[1..]),
         _ => {}

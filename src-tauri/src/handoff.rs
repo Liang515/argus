@@ -19,6 +19,82 @@ const CONTEXT: &str = "This conversation was started right after a handoff (the 
 Before working on the user's first request, read HANDOFF.md in the project root, focusing on the next steps and any in-progress section, \
 and continue from there. Reply in the user's language.";
 
+/// 使用者送出交接指令時補給 Claude 的說明。專案沒加過交接規則時，只打「交接」的 Claude
+/// 不知道有 HANDOFF.md 這個慣例，會寫進 CLAUDE.md 或自己取名（例如 `交接.md`）。
+/// 已有的規則（CLAUDE.md、handoff skill）優先；只是在問交接的事就不用照做。
+const PROMPT_CONTEXT: &str = "Argus: this message looks like a handoff request. \
+If the user is asking you to hand off (not just asking about handoffs), follow any handoff rules from CLAUDE.md or a handoff skill first. \
+Where those don't say otherwise: write the handoff to HANDOFF.md in the project root (create it if missing), not to CLAUDE.md or a file with another name. \
+Write it in the user's language as a snapshot, not a log: rewrite the whole file with next steps first, then the current status and how it was verified, then the key files changed. \
+Keep it under 60 lines / 6 KB: drop finished, verified items (git history has them) and move anything still worth keeping to HANDOFF.archive.md. \
+When it is written, stop without starting other work.";
+
+fn is_word_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_'
+}
+
+/// 去掉開頭的 `word`，且後面不能緊接英數字（等同 regex 的 `\b`，只看 ASCII）。
+fn strip_word<'a>(text: &'a str, word: &str) -> Option<&'a str> {
+    let rest = text.strip_prefix(word)?;
+    (!rest.starts_with(is_word_char)).then_some(rest)
+}
+
+fn starts_with_trigger(text: &str) -> bool {
+    text.starts_with("交接")
+        || ["/handoff", "handoff", "hand off"]
+            .iter()
+            .any(|word| strip_word(text, word).is_some())
+}
+
+/// 去掉開頭的短應答詞（「好」「ok」…）和後面的空白、標點。
+fn strip_ack(text: &str) -> Option<&str> {
+    let rest = strip_word(text, "okay")
+        .or_else(|| strip_word(text, "ok"))
+        .or_else(|| text.strip_prefix("沒問題"))
+        .or_else(|| text.strip_prefix("可以"))
+        .or_else(|| text.strip_prefix("好的"))
+        .or_else(|| {
+            ["好", "嗯", "那", "行"]
+                .iter()
+                .find_map(|w| text.strip_prefix(w))
+        })?;
+    Some(rest.trim_start_matches(|c: char| c.is_whitespace() || ",，、。.!！~～".contains(c)))
+}
+
+/// 和前端 `src/lib/handoff.ts` 的 `isHandoffPrompt` 同一套判斷（共用案例在 `handoffPrompts.json`）：
+/// `/handoff`、「交接」或「handoff」開頭，前面可以先有一句短應答詞。
+pub fn is_handoff_prompt(text: &str) -> bool {
+    let text = text.trim_start().to_lowercase();
+    starts_with_trigger(&text) || strip_ack(&text).is_some_and(starts_with_trigger)
+}
+
+/// `argus --handoff-prompt`：UserPromptSubmit hook。從 stdin 讀 Claude 給的 JSON，是交接指令才印說明；
+/// 其他情況（讀不到、不是交接）什麼都不印，Claude 照常處理。
+pub fn prompt_main() {
+    use std::io::Read;
+    let mut input = String::new();
+    if std::io::stdin().read_to_string(&mut input).is_err() {
+        return;
+    }
+    if let Some(out) = prompt_output(&input) {
+        print!("{out}");
+    }
+}
+
+fn prompt_output(payload: &str) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_str(payload).ok()?;
+    let prompt = value["prompt"].as_str()?;
+    is_handoff_prompt(prompt).then(|| {
+        serde_json::json!({
+            "hookSpecificOutput": {
+                "hookEventName": "UserPromptSubmit",
+                "additionalContext": PROMPT_CONTEXT,
+            }
+        })
+        .to_string()
+    })
+}
+
 fn marks_dir() -> Option<PathBuf> {
     dirs::home_dir().map(|h| h.join(".argus").join("handoff"))
 }
@@ -118,6 +194,40 @@ mod tests {
             assert!(mark_in(dir.path(), bad).is_err(), "{bad}");
             assert!(!take_in(dir.path(), bad, SystemTime::now()), "{bad}");
         }
+    }
+
+    #[test]
+    fn handoff_prompts_match_the_frontend() {
+        let cases: serde_json::Value =
+            serde_json::from_str(include_str!("../../src/lib/handoffPrompts.json")).unwrap();
+        for text in cases["match"].as_array().unwrap() {
+            let text = text.as_str().unwrap();
+            assert!(is_handoff_prompt(text), "應該算交接：{text:?}");
+        }
+        for text in cases["noMatch"].as_array().unwrap() {
+            let text = text.as_str().unwrap();
+            assert!(!is_handoff_prompt(text), "不該算交接：{text:?}");
+        }
+    }
+
+    #[test]
+    fn only_handoff_prompts_get_context() {
+        let out =
+            prompt_output(r#"{"hook_event_name":"UserPromptSubmit","prompt":"交接"}"#).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(v["hookSpecificOutput"]["hookEventName"], "UserPromptSubmit");
+        let context = v["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap();
+        assert!(context.contains("HANDOFF.md") && context.contains("not to CLAUDE.md"));
+
+        // 一般訊息、壞掉的輸入都不印，Claude 照常處理
+        assert_eq!(prompt_output(r#"{"prompt":"修 bug"}"#), None);
+        assert_eq!(
+            prompt_output(r#"{"hook_event_name":"UserPromptSubmit"}"#),
+            None
+        );
+        assert_eq!(prompt_output("not json"), None);
     }
 
     #[test]

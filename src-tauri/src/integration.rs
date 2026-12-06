@@ -264,14 +264,19 @@ fn shell_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', r"'\''"))
 }
 
-/// 交接後清除對話時，請新對話先讀 HANDOFF.md（見 [`crate::handoff`]）。
-/// 只在 `/clear` 觸發，沒有交接記號時 `argus --handoff-context` 什麼都不印。
-fn with_handoff_context(
+/// 交接相關的兩個 hook（見 [`crate::handoff`]），`hook` 依參數產生呼叫 Argus 執行檔的 hook：
+/// - 交接後清除對話時，請新對話先讀 HANDOFF.md。只在 `/clear` 觸發，沒有交接記號時
+///   `argus --handoff-context` 什麼都不印。
+/// - 送出交接指令時補說明（寫 HANDOFF.md、保持精簡）。不是交接指令時 `argus --handoff-prompt` 什麼都不印。
+fn with_handoff_hooks(
     mut settings: serde_json::Value,
-    hook: serde_json::Value,
+    hook: impl Fn(&str) -> serde_json::Value,
 ) -> serde_json::Value {
     if let Some(list) = settings["hooks"]["SessionStart"].as_array_mut() {
-        list.push(json!({ "matcher": "clear", "hooks": [hook] }));
+        list.push(json!({ "matcher": "clear", "hooks": [hook("--handoff-context")] }));
+    }
+    if let Some(list) = settings["hooks"]["UserPromptSubmit"].as_array_mut() {
+        list.push(json!({ "hooks": [hook("--handoff-prompt")] }));
     }
     settings
 }
@@ -300,13 +305,12 @@ pub fn hooks_settings(hook_script: &Path, argus_bin: Option<&Path>) -> serde_jso
         }
     });
     match argus_bin {
-        Some(bin) => with_handoff_context(
-            settings,
+        Some(bin) => with_handoff_hooks(settings, |arg| {
             json!({
                 "type": "command",
-                "command": format!("{} --handoff-context", shell_quote(&bin.to_string_lossy())),
-            }),
-        ),
+                "command": format!("{} {arg}", shell_quote(&bin.to_string_lossy())),
+            })
+        }),
         None => settings,
     }
 }
@@ -338,9 +342,9 @@ pub fn exec_hooks_settings(argus_exe: &Path) -> serde_json::Value {
             "SessionEnd": hook("off"),
         }
     });
-    with_handoff_context(
+    with_handoff_hooks(
         settings,
-        json!({ "type": "command", "command": exe, "args": ["--handoff-context"] }),
+        |arg| json!({ "type": "command", "command": exe, "args": [arg] }),
     )
 }
 
@@ -429,6 +433,8 @@ mod portable_tests {
         let clear = &settings["hooks"]["SessionStart"][1];
         assert_eq!(clear["matcher"], "clear");
         assert_eq!(clear["hooks"][0]["args"], json!(["--handoff-context"]));
+        let prompt = &settings["hooks"]["UserPromptSubmit"][1]["hooks"][0];
+        assert_eq!(prompt["args"], json!(["--handoff-prompt"]));
     }
 
     #[test]
@@ -543,8 +549,9 @@ mod tests {
             .as_str()
             .unwrap();
         assert_eq!(cmd, r"sh '/x/it'\''s/hook.sh' done");
-        // 沒有 Argus 執行檔就不加交接後清除的 hook
+        // 沒有 Argus 執行檔就不加交接相關的 hook
         assert_eq!(hooks["SessionStart"].as_array().unwrap().len(), 1);
+        assert_eq!(hooks["UserPromptSubmit"].as_array().unwrap().len(), 1);
     }
 
     #[test]
@@ -556,6 +563,12 @@ mod tests {
         assert_eq!(
             start[1]["hooks"][0]["command"],
             "'/A pp/argus' --handoff-context"
+        );
+        let prompt = settings["hooks"]["UserPromptSubmit"].as_array().unwrap();
+        assert_eq!(prompt.len(), 2);
+        assert_eq!(
+            prompt[1]["hooks"][0]["command"],
+            "'/A pp/argus' --handoff-prompt"
         );
     }
 

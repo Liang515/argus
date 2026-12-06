@@ -1,0 +1,37 @@
+{
+  "_comment": "交接指令判斷的共用測試案例：前端 handoff.ts 與 Rust handoff.rs 的 is_handoff_prompt 都要通過，兩邊才會一致。",
+  "match": [
+    "/handoff",
+    "/handoff 暫停",
+    "交接",
+    "  交接：更新 HANDOFF.md",
+    "Handoff: update HANDOFF.md",
+    "hand off please",
+    "ok 交接",
+    "OK，交接",
+    "好 交接",
+    "好，交接",
+    "好的交接",
+    "那交接吧",
+    "可以，交接",
+    "嗯 交接",
+    "沒問題 交接",
+    "行，交接",
+    "ok /handoff",
+    "okay, handoff",
+    "ok交接",
+    "　交接"
+  ],
+  "noMatch": [
+    "幫我寫交接",
+    "/handoffs",
+    "handoffs are great",
+    "修 bug",
+    "好像交接沒寫完",
+    "ok 幫我寫交接",
+    "okhandoff",
+    "okayhandoff",
+    "handover",
+    ""
+  ]
+}

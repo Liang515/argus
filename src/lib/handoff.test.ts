@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { handoffNext, isHandoffPrompt } from "./handoff";
+import prompts from "./handoffPrompts.json";
 
 describe("isHandoffPrompt", () => {
   it("認得 /handoff、交接與 handoff 開頭的訊息", () => {
@@ -31,6 +32,10 @@ describe("isHandoffPrompt", () => {
     expect(isHandoffPrompt("好像交接沒寫完")).toBe(false);
     expect(isHandoffPrompt("ok 幫我寫交接")).toBe(false);
     expect(isHandoffPrompt("okhandoff")).toBe(false);
+  });
+  it("與 Rust 端（handoff.rs）共用的案例一致", () => {
+    for (const text of prompts.match) expect(isHandoffPrompt(text), text).toBe(true);
+    for (const text of prompts.noMatch) expect(isHandoffPrompt(text), text).toBe(false);
   });
 });
 
