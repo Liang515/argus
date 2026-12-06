@@ -45,8 +45,8 @@ const RESUME_WATCH_MS = 120_000;
 const ATTACH_RETRIES = 10;
 const ATTACH_RETRY_MS = 200;
 
-/** 備援偵測保留的尾端文字長度，避免提示字被切在兩批輸出之間。 */
-const FALLBACK_TAIL = 300;
+/** 備援偵測保留的尾端文字長度，避免提示字被切在兩批輸出之間（也容納寬視窗的整排分隔線）。 */
+const FALLBACK_TAIL = 1000;
 /** agy 確認畫面的標題和選單之間隔著整段指令，保留長一點。 */
 const AGY_PROMPT_TAIL = 4000;
 
@@ -247,7 +247,9 @@ export class TerminalSession {
     }
     const parsed = parseArgusOsc(data);
     if (parsed) {
-      this.hooksSeen = true;
+      // 收到 off（例如 Claude SessionEnd 正常結束）代表 agent 已退出，重設 hooksSeen，
+      // 同一個分頁之後改開 agy 或 Codex 才不會被擋掉而失去文字備援偵測。
+      this.hooksSeen = parsed.status !== "off";
       // 有 hook 事件代表 Claude 已經在這個分頁跑起來了，不必再等「背景執行中」的訊息
       this.resumeWatchUntil = 0;
       this.agyTail = "";

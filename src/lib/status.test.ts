@@ -116,6 +116,11 @@ describe("looksLikeAgyReady", () => {
   it("辨識 agy 的輸入畫面", () => {
     expect(looksLikeAgyReady(stripAnsi(ready))).toBe(true);
   });
+  it("寬視窗下夾著整排分隔線也能辨識", () => {
+    const rule = "─".repeat(220);
+    const wide = `Gemini 4 Neon (High) │ ctx ░░░░░░░░░░ 0.0% (0k/1049k)\n${rule}\n>\n${rule}\nAuto mode (shift+tab to cycle)`;
+    expect(looksLikeAgyReady(stripAnsi(wide))).toBe(true);
+  });
   it("還在登入、信任資料夾確認時不算", () => {
     expect(
       looksLikeAgyReady(

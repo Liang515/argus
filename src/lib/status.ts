@@ -66,8 +66,10 @@ export function looksLikeAgyPermissionPrompt(plainText: string): boolean {
  * agy 已登入並進到輸入畫面：狀態列（`│ ctx ░░ 0.0% (0k/1049k)`）和輸入框提示（`shift+tab to cycle`）都出現。
  * agy 的 SessionStart hook 要等第一則訊息才觸發，剛開時只能看畫面判斷。
  * 只看其中一段會誤判：Claude 的輸入框也有 `shift+tab to cycle`。
+ * 寬視窗裡兩段之間可能夾著整排分隔線（`───…`），距離放寬到 1000 字元。
  */
-const AGY_READY = /│ ctx [\s\S]{0,300}?shift\+tab to cycle|shift\+tab to cycle[\s\S]{0,300}?│ ctx /;
+const AGY_READY =
+  /│ ctx [\s\S]{0,1000}?shift\+tab to cycle|shift\+tab to cycle[\s\S]{0,1000}?│ ctx /;
 
 export function looksLikeAgyReady(plainText: string): boolean {
   return AGY_READY.test(plainText);
