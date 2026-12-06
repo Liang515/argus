@@ -30,6 +30,7 @@ import {
   DECK_OSC,
   isPromptAnswer,
   looksLikeAgyPermissionPrompt,
+  looksLikeAgyReady,
   looksLikePermissionPrompt,
   parseArgusOsc,
   stripAnsi,
@@ -486,6 +487,10 @@ export class TerminalSession {
     const plain = (this.tail + chunk).slice(-FALLBACK_TAIL * 2);
     if (looksLikePermissionPrompt(plain)) {
       this.setStatus("needs-input", this.lastLaunched);
+      this.tail = "";
+    } else if (this.status === "off" && looksLikeAgyReady(plain)) {
+      // agy 剛開、還沒對話：hook 還沒來，先亮待命灰燈（和 Claude 一啟動就亮一致）
+      this.setStatus("idle", "agy");
       this.tail = "";
     } else {
       this.tail = plain.slice(-FALLBACK_TAIL);

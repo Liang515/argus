@@ -62,6 +62,17 @@ export function looksLikeAgyPermissionPrompt(plainText: string): boolean {
   return AGY_PERMISSION_PROMPT.test(plainText);
 }
 
+/**
+ * agy 已登入並進到輸入畫面：狀態列（`│ ctx ░░ 0.0% (0k/1049k)`）和輸入框提示（`shift+tab to cycle`）都出現。
+ * agy 的 SessionStart hook 要等第一則訊息才觸發，剛開時只能看畫面判斷。
+ * 只看其中一段會誤判：Claude 的輸入框也有 `shift+tab to cycle`。
+ */
+const AGY_READY = /│ ctx [\s\S]{0,300}?shift\+tab to cycle|shift\+tab to cycle[\s\S]{0,300}?│ ctx /;
+
+export function looksLikeAgyReady(plainText: string): boolean {
+  return AGY_READY.test(plainText);
+}
+
 /** 使用者在確認選單裡做了選擇（Enter、數字選項、Esc 取消）；上下鍵移動、Tab 修改指令不算。 */
 export function isPromptAnswer(data: string): boolean {
   return data.includes("\r") || /^[1-9]$/.test(data) || data === "\x1b";

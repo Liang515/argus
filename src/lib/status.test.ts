@@ -4,6 +4,7 @@ import {
   backgroundSessionId,
   isPromptAnswer,
   looksLikeAgyPermissionPrompt,
+  looksLikeAgyReady,
   looksLikePermissionPrompt,
   parseArgusOsc,
   statusLabel,
@@ -104,5 +105,25 @@ describe("backgroundSessionId", () => {
   it("代碼不是十六進位就不理會，避免把輸出當成指令", () => {
     expect(backgroundSessionId("is running in the background (x; rm -rf ~)")).toBeNull();
     expect(backgroundSessionId("nothing here")).toBeNull();
+  });
+});
+
+describe("looksLikeAgyReady", () => {
+  // 實際擷取自 agy 啟動後的輸入畫面（已登入、尚未對話）
+  const ready =
+    "\x1b[90m────────\x1b[m\r\n Gemini 4 Neon (High) \x1b[90m│\x1b[m ctx \x1b[90m░░░░░░░░░░\x1b[m 0.0% (0k/1049k)" +
+    "\x1b[13;1H\x1b[94m>\x1b[m Auto mode: edits & safe commands auto-approved (shift+tab to cycle)";
+  it("辨識 agy 的輸入畫面", () => {
+    expect(looksLikeAgyReady(stripAnsi(ready))).toBe(true);
+  });
+  it("還在登入、信任資料夾確認時不算", () => {
+    expect(
+      looksLikeAgyReady(
+        "You are currently not signed in. ⣷ Signing in... Gemini 4 Neon (High) │ ctx ░░░░░░░░░░ 0.0% Do you trust the contents of this project?",
+      ),
+    ).toBe(false);
+  });
+  it("Claude 的輸入框不誤判", () => {
+    expect(looksLikeAgyReady("⏵⏵ accept edits on (shift+tab to cycle)")).toBe(false);
   });
 });
