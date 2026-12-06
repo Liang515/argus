@@ -94,6 +94,7 @@ const HANDOFF_PROTOCOL: &str = "## Session Handoff Protocol
   1. **目前狀態 (Current Status)：** 剛完成的功能與已驗證結果。
   2. **變更檔案 (Modified Files)：** 本次修改的核心檔案清單。
   3. **待辦下一步 (Next Steps)：** 下一個 Agent 接手後應優先處理的具體事項。
+- `HANDOFF.md` 是快照不是日誌：每次整份重寫、不要往下累加，控制在 60 行／6KB 內。已完成並驗證的舊項目刪掉（git 紀錄已有），仍有參考價值的移到 `HANDOFF.archive.md`，需要時才讀。
 ";
 
 const HANDOFF_PROTOCOL_EN: &str = "## Session Handoff Protocol
@@ -102,6 +103,7 @@ const HANDOFF_PROTOCOL_EN: &str = "## Session Handoff Protocol
   1. **Current Status:** what was just finished and how it was verified.
   2. **Modified Files:** the key files changed in this session.
   3. **Next Steps:** what the next agent should do first.
+- `HANDOFF.md` is a snapshot, not a log: rewrite it as a whole each time instead of appending, and keep it under 60 lines / 6 KB. Drop finished, verified items (git history has them); move anything still worth keeping to `HANDOFF.archive.md`, read only when needed.
 ";
 
 /// 介面語言是中文就寫中文版規則，其他寫英文版；標題相同，判斷「是否加過」不受語言影響。
@@ -496,6 +498,15 @@ mod tests {
             with_handoff_protocol(Some(&appended), HANDOFF_PROTOCOL_EN),
             None
         );
+    }
+
+    #[test]
+    fn handoff_protocol_keeps_handoff_short() {
+        // 兩種語言都要有「快照、上限、archive」這條，交接檔才不會越寫越長
+        for protocol in [HANDOFF_PROTOCOL, HANDOFF_PROTOCOL_EN] {
+            assert!(protocol.contains("60"));
+            assert!(protocol.contains("HANDOFF.archive.md"));
+        }
     }
 
     #[test]
