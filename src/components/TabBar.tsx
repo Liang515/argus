@@ -5,10 +5,12 @@ import {
   Keyboard,
   PanelRightOpen,
   Plus,
+  TriangleAlert,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AgentId, AgentIntent } from "../lib/agents";
+import type { Collision } from "../lib/collision";
 import type { CustomAgent } from "../lib/customAgents";
 import type { HandoffPhase } from "../lib/handoff";
 import { keys, t } from "../lib/i18n";
@@ -63,6 +65,8 @@ interface Props {
   branches: Record<string, string | null>;
   statuses: Record<string, ClaudeStatus>;
   runningAgents: Record<string, AgentId>;
+  /** 和其他分頁在短時間內改了同一個檔案（撞檔警示） */
+  collisions: Record<string, Collision[]>;
   preferredAgent: AgentId;
   installed: AgentId[];
   /** 全螢幕時紅綠燈隱藏，不需要預留左側空間 */
@@ -99,6 +103,7 @@ export function TabBar({
   branches,
   statuses,
   runningAgents,
+  collisions,
   preferredAgent,
   installed,
   fullscreen,
@@ -275,6 +280,9 @@ export function TabBar({
                   agent={runningAgents[tab.id] ?? "claude"}
                   active={active}
                 />
+                {collisions[tab.id] && (
+                  <CollisionMark tab={tab} collisions={collisions[tab.id]} labels={labels} />
+                )}
                 <span className="max-w-36 truncate font-medium">{labels[tab.id]}</span>
                 {branch && (
                   <span className="flex items-center gap-0.5 text-[11px] text-deck-muted">
@@ -366,6 +374,31 @@ export function TabBar({
         </button>
       )}
     </header>
+  );
+}
+
+/** 撞檔警示：滑過顯示和哪個分頁、哪些檔案撞到。 */
+function CollisionMark({
+  tab,
+  collisions,
+  labels,
+}: {
+  tab: Tab;
+  collisions: Collision[];
+  labels: Record<string, string>;
+}) {
+  const others = [...new Set(collisions.flatMap((c) => c.others))]
+    .map((id) => labels[id] ?? id)
+    .join(t("tab.listSep"));
+  const prefix = `${tab.path.replace(/[\\/]+$/, "")}/`;
+  const files = collisions
+    .map((c) => (c.path.startsWith(prefix) ? c.path.slice(prefix.length) : c.path))
+    .join("\n");
+  const label = t("tab.collision", { others, files });
+  return (
+    <span role="img" aria-label={label} title={label} className="flex shrink-0 text-status-running">
+      <TriangleAlert size={12} />
+    </span>
   );
 }
 

@@ -22,6 +22,7 @@ import {
   isAgentId,
   preferredAgent,
 } from "./lib/agents";
+import { findCollisions } from "./lib/collision";
 import { type CustomAgent, parseCustomAgents } from "./lib/customAgents";
 import { nextFontSize, parseFontSize } from "./lib/fontSize";
 import { pushRecent } from "./lib/fuzzy";
@@ -79,6 +80,8 @@ const RECAP_SAVE_DELAY_MS = 1500;
 const SIDEBAR_KEY = "argus.sidebar";
 const THEME_KEY = "argus.theme";
 const FONT_SIZE_KEY = "argus.fontSize";
+/** 有撞檔警示時多久重算一次，讓超過時間窗的警示自己熄掉 */
+const COLLISION_TICK_MS = 60 * 1000;
 
 function loadFontSize(): number {
   try {
@@ -146,6 +149,16 @@ export default function App() {
   const [statuses, setStatuses] = useState<Record<string, ClaudeStatus>>({});
   const [runningAgents, setRunningAgents] = useState<Record<string, AgentId>>({});
   const [activities, setActivities] = useState<Record<string, ActivityState>>({});
+  // 撞檔警示：每次重算都用當下時間；clock 只是讓警示在沒有新動作時也能到時熄掉
+  const [clock, setClock] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: clock 只用來觸發重算
+  const collisions = useMemo(() => findCollisions(activities, Date.now()), [activities, clock]);
+  const hasCollisions = Object.keys(collisions).length > 0;
+  useEffect(() => {
+    if (!hasCollisions) return;
+    const timer = setInterval(() => setClock((c) => c + 1), COLLISION_TICK_MS);
+    return () => clearInterval(timer);
+  }, [hasCollisions]);
   // 正在交接的分頁（送出了交接指令，還沒清除或取消）
   const [handoffs, setHandoffs] = useState<Record<string, HandoffPhase>>({});
   const [installed, setInstalled] = useState<AgentId[]>(["claude"]);
@@ -1035,6 +1048,7 @@ export default function App() {
         branches={branches}
         statuses={statuses}
         runningAgents={runningAgents}
+        collisions={collisions}
         preferredAgent={activePreferred}
         installed={installed}
         fullscreen={fullscreen}
