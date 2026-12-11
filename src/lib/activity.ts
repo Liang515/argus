@@ -26,7 +26,8 @@ export type ActivityEvent =
       path?: string;
     }
   | { k: "todos"; items: { text: string; status: string }[] }
-  | { k: "stop" };
+  /** 這一輪結束；reply 是存到 ~/.argus/replies/ 的完整回覆 id（側欄「回覆」） */
+  | { k: "stop"; reply?: string };
 
 export interface ActivityItem {
   key: number;
@@ -92,7 +93,7 @@ export function parseActivity(json: string): ActivityEvent | null {
           ),
         };
       case "stop":
-        return e;
+        return typeof e.reply === "string" ? { k: "stop", reply: e.reply } : { k: "stop" };
       default:
         return null;
     }

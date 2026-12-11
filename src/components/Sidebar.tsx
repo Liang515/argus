@@ -13,8 +13,6 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import Markdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import type { ActivityState } from "../lib/activity";
 import { keys, lang, type MessageKey, t, translateError } from "../lib/i18n";
 import {
@@ -30,6 +28,8 @@ import {
 import type { ClaudeStatus } from "../lib/status";
 import type { Tab } from "../lib/tabs";
 import { ActivityPanel } from "./ActivityPanel";
+import { MarkdownView } from "./MarkdownView";
+import { ReplyPanel } from "./ReplyPanel";
 
 const GIT_POLL_MS = 5000;
 const DEBOUNCE_MS = 300;
@@ -51,9 +51,10 @@ const TONE_CLASS_LIGHT: Record<keyof typeof TONE_CLASS, string> = {
   conflict: "text-[#c62828] font-bold",
 };
 
-type View = "activity" | "changes" | "handoff";
+type View = "replies" | "activity" | "changes" | "handoff";
 
 const VIEWS: { id: View; label: MessageKey }[] = [
+  { id: "replies", label: "side.tabReplies" },
   { id: "activity", label: "side.tabActivity" },
   { id: "changes", label: "side.tabChanges" },
   { id: "handoff", label: "side.tabHandoff" },
@@ -63,6 +64,8 @@ interface Props {
   tab: Tab;
   status: ClaudeStatus;
   activity: ActivityState;
+  /** 這個專案有新回覆時會變（讓「回覆」重新讀檔） */
+  replySignal: number;
   /** 背景是淺色（「跟隨終端機」用了白底配色） */
   light: boolean;
   /** 有安裝的編輯器（null：還沒偵測完） */
@@ -80,11 +83,12 @@ export function Sidebar({
   editor,
   onPickEditor,
   activity,
+  replySignal,
   light,
   onCollapse,
 }: Props) {
   const tones = light ? TONE_CLASS_LIGHT : TONE_CLASS;
-  const [view, setView] = useState<View>("activity");
+  const [view, setView] = useState<View>("replies");
   const { id, path } = tab;
   // undefined：載入中；null：不是 git repo
   const [changes, setChanges] = useState<GitChange[] | null | undefined>(undefined);
@@ -193,6 +197,7 @@ export function Sidebar({
         ))}
       </div>
 
+      {view === "replies" && <ReplyPanel path={path} signal={replySignal} light={light} />}
       {view === "activity" && <ActivityPanel activity={activity} />}
 
       {view === "changes" && (
@@ -270,34 +275,7 @@ export function Sidebar({
               </div>
             )}
             {doc ? (
-              <article
-                className={`prose prose-sm ${light ? "" : "prose-invert"} max-w-none prose-headings:mb-2 prose-headings:mt-4 prose-p:my-1.5 prose-pre:bg-deck-bg prose-code:before:content-none prose-code:after:content-none`}
-              >
-                <Markdown
-                  remarkPlugins={[remarkGfm]}
-                  components={{
-                    a: ({ href, children }) => (
-                      <a
-                        href={href}
-                        onClick={(e) => {
-                          e.preventDefault();
-                          if (href && /^https?:/.test(href)) void openUrl(href);
-                        }}
-                      >
-                        {children}
-                      </a>
-                    ),
-                    // 本機相對路徑的圖片在 webview 讀不到，只顯示替代文字
-                    img: ({ alt }) => (
-                      <span className="text-deck-muted">
-                        {t("side.image", { alt: String(alt ?? "") })}
-                      </span>
-                    ),
-                  }}
-                >
-                  {doc.content}
-                </Markdown>
-              </article>
+              <MarkdownView content={doc.content} light={light} />
             ) : (
               <p className="text-deck-muted">{t("side.noDoc")}</p>
             )}

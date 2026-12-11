@@ -149,6 +149,8 @@ export default function App() {
   const [statuses, setStatuses] = useState<Record<string, ClaudeStatus>>({});
   const [runningAgents, setRunningAgents] = useState<Record<string, AgentId>>({});
   const [activities, setActivities] = useState<Record<string, ActivityState>>({});
+  // 每個專案（路徑）收到新回覆的次數，側欄「回覆」據此重新讀檔
+  const [replySignals, setReplySignals] = useState<Record<string, number>>({});
   // 撞檔警示：每次重算都用當下時間；clock 只是讓警示在沒有新動作時也能到時熄掉
   const [clock, setClock] = useState(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: clock 只用來觸發重算
@@ -244,6 +246,9 @@ export default function App() {
             [id]: applyActivity(prev[id] ?? EMPTY_ACTIVITY, event, Date.now()),
           }));
           setRecaps((prev) => noteActivity(prev, tab.path, event, Date.now(), agent));
+          if (event.k === "stop" && event.reply) {
+            setReplySignals((prev) => ({ ...prev, [tab.path]: (prev[tab.path] ?? 0) + 1 }));
+          }
           if (event.k === "prompt" && isHandoffPrompt(event.text)) {
             setHandoffs((prev) => (prev[id] === "writing" ? prev : { ...prev, [id]: "writing" }));
           }
@@ -1121,6 +1126,7 @@ export default function App() {
             editor={editor}
             onPickEditor={chooseEditor}
             activity={activities[activeTab.id] ?? EMPTY_ACTIVITY}
+            replySignal={replySignals[activeTab.path] ?? 0}
             light={lightUi}
             onCollapse={flipSidebar}
           />

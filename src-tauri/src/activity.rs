@@ -70,8 +70,11 @@ pub enum Event {
     },
     /// Claude 的計畫清單（TodoWrite）
     Todos { items: Vec<Todo> },
-    /// 這一輪回覆結束
-    Stop,
+    /// 這一輪回覆結束；`reply` 是存到 `~/.argus/replies/` 的完整回覆 id（見 replies.rs）
+    Stop {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        reply: Option<String>,
+    },
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -338,7 +341,7 @@ fn summarize_agy(v: &Value, cwd: Option<&str>) -> Option<Event> {
                 path,
             })
         }
-        "Stop" => Some(Event::Stop),
+        "Stop" => Some(Event::Stop { reply: None }),
         _ => None,
     }
 }
@@ -409,8 +412,18 @@ pub fn summarize(payload: &str) -> Option<Event> {
         }),
         // 工具失敗時 Claude 不送 PostToolUse，改送這個
         "PostToolUseFailure" => Some(Event::End { id, ok: false }),
-        "Stop" => Some(Event::Stop),
+        "Stop" => Some(Event::Stop { reply: None }),
         _ => None,
+    }
+}
+
+/// 整理摘要；回覆結束時把完整回覆存到 `replies_dir`，摘要只帶存檔 id（回覆太長，不能走終端機）。
+pub fn summarize_and_record(payload: &str, replies_dir: Option<&Path>) -> Option<Event> {
+    match summarize(payload)? {
+        Event::Stop { .. } => Some(Event::Stop {
+            reply: replies_dir.and_then(|dir| crate::replies::record_from_payload(dir, payload)),
+        }),
+        event => Some(event),
     }
 }
 
@@ -424,7 +437,8 @@ pub fn hook_summary_main() {
     {
         return;
     }
-    if let Some(event) = summarize(&payload)
+    let replies_dir = crate::replies::default_dir();
+    if let Some(event) = summarize_and_record(&payload, replies_dir.as_deref())
         && let Ok(line) = serde_json::to_string(&event)
     {
         println!("{line}");
@@ -460,7 +474,10 @@ mod tests {
                 detail: None,
             })
         );
-        assert_eq!(run(json!({"hook_event_name": "Stop"})), Some(Event::Stop));
+        assert_eq!(
+            run(json!({"hook_event_name": "Stop"})),
+            Some(Event::Stop { reply: None })
+        );
         assert_eq!(run(json!({"hook_event_name": "SessionStart"})), None);
         assert_eq!(summarize("not json"), None);
     }
@@ -551,7 +568,10 @@ mod tests {
                 path: Some("/p/README.md".into()),
             })
         );
-        assert_eq!(run(json!({"hookEventName": "Stop"})), Some(Event::Stop));
+        assert_eq!(
+            run(json!({"hookEventName": "Stop"})),
+            Some(Event::Stop { reply: None })
+        );
         assert_eq!(run(json!({"hookEventName": "SessionStart"})), None);
     }
 
