@@ -9,7 +9,7 @@ use std::fs;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -22,6 +22,8 @@ pub const MAX_REPLIES: usize = 20;
 pub const MAX_REPLY_BYTES: usize = 64 * 1024;
 /// 沒有 `last_assistant_message` 時從對話紀錄找，只讀檔案最後這一段。
 const TRANSCRIPT_TAIL: u64 = 4 * 1024 * 1024;
+/// 分頁互審暫存檔保留時間（超過一天在下次寫入時順手清掉）。
+const REVIEW_TEMP_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 
 static NEXT_SEQ: AtomicU64 = AtomicU64::new(0);
 
@@ -248,6 +250,77 @@ fn write_private(path: &Path, content: &str) -> io::Result<()> {
     fs::write(path, content)
 }
 
+#[cfg(unix)]
+fn write_new_private(path: &Path, content: &str) -> io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut f = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)?;
+    f.write_all(content.as_bytes())
+}
+
+#[cfg(not(unix))]
+fn write_new_private(path: &Path, content: &str) -> io::Result<()> {
+    use std::io::Write;
+    let mut f = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?;
+    f.write_all(content.as_bytes())
+}
+
+fn review_temp_dir() -> PathBuf {
+    std::env::temp_dir().join("argus-review")
+}
+
+fn prune_old_temp_files(dir: &Path, ttl: Duration) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    let now = SystemTime::now();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        if !name.starts_with("review-") || !name.ends_with(".md") {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        if !meta.is_file() {
+            continue;
+        }
+        if meta
+            .modified()
+            .ok()
+            .and_then(|m| now.duration_since(m).ok())
+            .is_some_and(|age| age >= ttl)
+        {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
+/// 把一則回覆寫成系統暫存資料夾裡的 Markdown 檔，不進專案目錄也不動 git status。
+fn write_temp_in(dir: &Path, text: &str, ttl: Duration) -> io::Result<PathBuf> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "empty reply"));
+    }
+    create_private_dir(dir)?;
+    prune_old_temp_files(dir, ttl);
+    let path = dir.join(format!("review-{}.md", next_id(now_ms())));
+    let content = clip_bytes(trimmed, MAX_REPLY_BYTES);
+    write_new_private(&path, &content)?;
+    Ok(path)
+}
+
 /// 某個專案的回覆，新的在前。
 pub fn list(dir: &Path, project: &str) -> Vec<Reply> {
     let mut all = read_all(&file_for(dir, project));
@@ -260,6 +333,14 @@ pub fn replies_list(path: String) -> Vec<Reply> {
     default_dir()
         .map(|dir| list(&dir, &path))
         .unwrap_or_default()
+}
+
+/// 分頁互審：把回覆全文存到系統暫存資料夾，回傳完整路徑讓前端填進目標分頁的輸入框。
+#[tauri::command]
+pub fn reply_write_temp(text: String) -> Result<String, String> {
+    write_temp_in(&review_temp_dir(), &text, REVIEW_TEMP_TTL)
+        .map(|p| p.to_string_lossy().into_owned())
+        .map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -428,5 +509,42 @@ mod tests {
             fs::metadata(&store).unwrap().permissions().mode() & 0o777,
             0o700
         );
+    }
+
+    #[test]
+    fn writes_unique_review_temp_files_and_prunes_stale_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = dir.path().join("argus-review");
+        assert!(write_temp_in(&store, "   ", REVIEW_TEMP_TTL).is_err());
+
+        let a = write_temp_in(&store, "  第一份回覆  ", REVIEW_TEMP_TTL).unwrap();
+        let b = write_temp_in(&store, "第二份回覆", REVIEW_TEMP_TTL).unwrap();
+        assert_ne!(a, b);
+        assert!(a.starts_with(&store));
+        assert_eq!(a.extension().and_then(|e| e.to_str()), Some("md"));
+        assert_eq!(fs::read_to_string(&a).unwrap(), "第一份回覆");
+        assert_eq!(fs::read_to_string(&b).unwrap(), "第二份回覆");
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                fs::metadata(&a).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+            assert_eq!(
+                fs::metadata(&store).unwrap().permissions().mode() & 0o777,
+                0o700
+            );
+        }
+
+        // ttl = 0 時下次寫入會清掉舊的 review-*.md，但不碰其他檔案
+        let keep = store.join("other.txt");
+        fs::write(&keep, "keep").unwrap();
+        let c = write_temp_in(&store, "第三份", Duration::ZERO).unwrap();
+        assert!(!a.exists());
+        assert!(!b.exists());
+        assert!(c.exists());
+        assert!(keep.exists());
     }
 }
