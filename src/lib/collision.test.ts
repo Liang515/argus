@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { type ActivityEvent, type ActivityState, applyActivity, EMPTY_ACTIVITY } from "./activity";
+import {
+  type ActivityEvent,
+  type ActivityState,
+  applyActivity,
+  closeActivityTurn,
+  EMPTY_ACTIVITY,
+} from "./activity";
 import {
   COLLISION_WINDOW_MS,
   findCollisions,
@@ -92,6 +98,71 @@ describe("findCollisions", () => {
       NOW,
     );
     expect(result.b).toEqual([{ path: "/p/a.ts", others: ["a", "c"] }]);
+  });
+
+  it("另一邊已經結束才改同一個檔（先後接力），不算撞檔", () => {
+    const a = run([
+      [NOW - 60_000, { k: "prompt", text: "改 integration.rs" }],
+      [NOW - 50_000, edit("/p/src/integration.rs")],
+      [NOW - 40_000, { k: "stop" }],
+    ]);
+    const b = run([
+      [NOW - 10_000, { k: "prompt", text: "接手改 integration.rs" }],
+      [NOW - 5_000, edit("/p/src/integration.rs")],
+    ]);
+    expect(findCollisions({ a, b }, NOW)).toEqual({});
+  });
+
+  it("另一邊雖沒送 stop 但透過 closeActivityTurn 結束了，之後改同一個檔也不算撞檔", () => {
+    const a = closeActivityTurn(
+      run([
+        [NOW - 60_000, { k: "prompt", text: "改檔" }],
+        [NOW - 50_000, edit("/p/a.ts")],
+      ]),
+      NOW - 40_000,
+    );
+    const b = run([
+      [NOW - 10_000, { k: "prompt", text: "接手改檔" }],
+      [NOW - 5_000, edit("/p/a.ts")],
+    ]);
+    expect(findCollisions({ a, b }, NOW)).toEqual({});
+  });
+
+  it("兩邊工作區間真的重疊時改同一個檔，即使事後都結束仍保留提醒直到超時", () => {
+    const a = run([
+      [NOW - 60_000, { k: "prompt", text: "任務 A" }],
+      [NOW - 50_000, edit("/p/a.ts")],
+      [NOW - 20_000, { k: "stop" }],
+    ]);
+    const b = run([
+      [NOW - 30_000, { k: "prompt", text: "任務 B" }],
+      [NOW - 15_000, edit("/p/a.ts")],
+      [NOW - 10_000, { k: "stop" }],
+    ]);
+    expect(findCollisions({ a, b }, NOW)).toEqual({
+      a: [{ path: "/p/a.ts", others: ["b"] }],
+      b: [{ path: "/p/a.ts", others: ["a"] }],
+    });
+  });
+
+  it("三個分頁都改過同一個檔時，只提醒工作區間有重疊的那幾個", () => {
+    const a = run([
+      [NOW - 90_000, { k: "prompt", text: "早先做完" }],
+      [NOW - 80_000, edit("/p/a.ts")],
+      [NOW - 70_000, { k: "stop" }],
+    ]);
+    const b = run([
+      [NOW - 30_000, { k: "prompt", text: "同時跑 B" }],
+      [NOW - 20_000, edit("/p/a.ts")],
+    ]);
+    const c = run([
+      [NOW - 25_000, { k: "prompt", text: "同時跑 C" }],
+      [NOW - 10_000, edit("/p/a.ts")],
+    ]);
+    expect(findCollisions({ a, b, c }, NOW)).toEqual({
+      b: [{ path: "/p/a.ts", others: ["c"] }],
+      c: [{ path: "/p/a.ts", others: ["b"] }],
+    });
   });
 
   it("Windows 路徑不分大小寫與斜線方向", () => {

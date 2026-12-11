@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   type ActivityEvent,
   applyActivity,
+  closeActivityTurn,
   EMPTY_ACTIVITY,
   formatTook,
   MAX_ITEMS,
@@ -116,6 +117,22 @@ describe("applyActivity", () => {
       ["prompt", "幫我看這段", undefined],
     ]);
     expect(s.items[2]?.detail).toBe("npm test");
+  });
+  it("每一輪動作會記住 turnStart，stop 或 closeActivityTurn 時補上 turnEnd", () => {
+    let s = run([
+      [1000, { k: "prompt", text: "第一輪" }],
+      [1500, { k: "done", verb: "edit", target: "a.ts", path: "/p/a.ts", ok: true }],
+      [2000, { k: "stop" }],
+      [3000, { k: "prompt", text: "第二輪" }],
+      [3500, { k: "start", verb: "edit", target: "b.ts", path: "/p/b.ts" }],
+    ]);
+    expect(s.items[1]).toMatchObject({ turnStart: 1000, turnEnd: 2000 });
+    expect(s.items[3].turnStart).toBe(3000);
+    expect(s.items[3].turnEnd).toBeUndefined();
+    s = closeActivityTurn(s, 4000);
+    expect(s.items[3]).toMatchObject({ turnStart: 3000, turnEnd: 4000 });
+    // 再關一次不會改動已結束的狀態
+    expect(closeActivityTurn(s, 5000)).toBe(s);
   });
   it("最多保留固定筆數", () => {
     let s = EMPTY_ACTIVITY;
