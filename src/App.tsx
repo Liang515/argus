@@ -80,8 +80,6 @@ const RECAP_SAVE_DELAY_MS = 1500;
 const SIDEBAR_KEY = "argus.sidebar";
 const THEME_KEY = "argus.theme";
 const FONT_SIZE_KEY = "argus.fontSize";
-/** 看過「兩個 agent 共用同一個資料夾」說明了 */
-const SAME_FOLDER_HINT_KEY = "argus.sameFolderHintSeen";
 /** 有撞檔警示時多久重算一次，讓超過時間窗的警示自己熄掉 */
 const COLLISION_TICK_MS = 60 * 1000;
 
@@ -614,18 +612,6 @@ export default function App() {
     });
   }, []);
 
-  /** 第一次在被占用的分頁旁開同資料夾的 agent：說明兩邊共用檔案與撞檔警示，只出現一次。 */
-  const sameFolderHintOnce = useCallback(async () => {
-    try {
-      if (localStorage.getItem(SAME_FOLDER_HINT_KEY)) return;
-      localStorage.setItem(SAME_FOLDER_HINT_KEY, "1");
-    } catch {
-      return;
-    }
-    await message(t("app.sameFolderHint"), { title: t("app.sameFolderTitle"), kind: "info" });
-    refocusTerminal();
-  }, [refocusTerminal]);
-
   const closePalette = useCallback(() => {
     setPalette(null);
     refocusTerminal();
@@ -686,11 +672,9 @@ export default function App() {
         target.launched(step.agent);
         if (intent === "resume" && step.agent === "claude") target.watchResume();
         target.runWhenReady(step.command);
-        // 被占用的是 agent（不是 dev server 之類的指令）才說明共用檔案
-        if (status !== "off") void sameFolderHintOnce();
       } else session.focus();
     },
-    [sessionFor, insertTabAfter, sameFolderHintOnce],
+    [sessionFor, insertTabAfter],
   );
 
   /**
@@ -741,9 +725,8 @@ export default function App() {
       const target = sessionFor(insertTabAfter(tab, tab.path));
       if (agent.base) target.launched(agent.base);
       target.runWhenReady(agent.command);
-      if (agent.base && (st[active] ?? "off") !== "off") void sameFolderHintOnce();
     },
-    [sessionFor, insertTabAfter, sameFolderHintOnce],
+    [sessionFor, insertTabAfter],
   );
 
   const editCustomAgents = useCallback(() => {
