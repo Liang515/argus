@@ -130,9 +130,22 @@ fn parse_args(args: &[String]) -> Option<(&str, Option<&str>)> {
     Some((state, agent))
 }
 
+/// Windows agy hook 的 stdout：只有 SessionStart（`idle`）才檢查交接記號，其餘一律回 `{}`。
+fn agy_hook_stdout_with(state: &str, response: impl FnOnce() -> String) -> String {
+    if state == "idle" {
+        response()
+    } else {
+        "{}".into()
+    }
+}
+
+fn agy_hook_stdout(state: &str) -> String {
+    agy_hook_stdout_with(state, crate::handoff::agy_hook_response)
+}
+
 /// `argus --hook <狀態> [agent]`：讀 stdin 的 hook 資料，送給 Argus 後結束。
 /// `argus --hook codex <json>`：Codex `notify` 把 JSON 放在命令列參數（不讀 stdin，避免卡住）。
-/// agy 的 hook 一定要在 stdout 回 JSON，所以不管成敗都印 `{}`。
+/// agy 的 hook 一定要在 stdout 回 JSON：`idle` 有交接記號時回 `injectSteps`，其餘印 `{}`。
 pub fn hook_main(args: &[String]) {
     if args.first().map(String::as_str) == Some("codex") {
         if let Some(payload) = args.get(1)
@@ -177,8 +190,8 @@ pub fn hook_main(args: &[String]) {
             send(&pipe, &bytes);
         }
     }
-    if parsed.is_some_and(|(_, agent)| agent == Some("agy")) {
-        println!("{{}}");
+    if let Some((state, Some("agy"))) = parsed {
+        println!("{}", agy_hook_stdout(state));
     }
 }
 
@@ -433,6 +446,32 @@ mod tests {
             "x".repeat(MAX_MESSAGE)
         );
         assert_eq!(parse_message(huge.as_bytes()), None);
+    }
+
+    #[test]
+    fn agy_stdout_only_requests_handoff_context_on_idle() {
+        let mut called = 0;
+        let injected = r#"{"injectSteps":[{"systemMessage":{"systemMessage":"read"}}]}"#;
+        assert_eq!(
+            agy_hook_stdout_with("idle", || {
+                called += 1;
+                injected.into()
+            }),
+            injected
+        );
+        assert_eq!(called, 1);
+
+        for state in ["running", "done", "needs-input", "off"] {
+            assert_eq!(
+                agy_hook_stdout_with(state, || {
+                    called += 1;
+                    injected.into()
+                }),
+                "{}",
+                "{state}"
+            );
+        }
+        assert_eq!(called, 1);
     }
 
     #[test]

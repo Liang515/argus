@@ -176,6 +176,14 @@ __ARGUS_TARGET__
   watchdog=$!
   wait "$writer"
   kill "$watchdog" 2>/dev/null
+  # 交接後清除對話：SessionStart（idle）有記號時請新對話先讀 HANDOFF.md
+  if [ "$1" = "idle" ] && [ -x "$argus_bin" ]; then
+    ctx=$("$argus_bin" --handoff-context agy < /dev/null 2>/dev/null)
+    if [ -n "$ctx" ]; then
+      printf '%s\n' "$ctx"
+      exit 0
+    fi
+  fi
 fi
 echo '{}'
 "#;
@@ -1018,6 +1026,99 @@ mod tests {
             .output()
             .unwrap();
         assert_eq!(String::from_utf8_lossy(&outside.stdout).trim(), "{}");
+    }
+
+    #[test]
+    fn agy_hook_requests_handoff_context_only_on_idle() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let calls = dir.path().join("calls.log");
+        let fake_bin = dir.path().join("argus");
+        let injected = r#"{"injectSteps":[{"systemMessage":{"systemMessage":"read HANDOFF.md"}}]}"#;
+        fs::write(
+            &fake_bin,
+            format!(
+                "#!/bin/sh\nif [ \"$1\" = \"--handoff-context\" ]; then\n  printf '%s\\n' \"$*\" >> '{}'\n  printf '%s\\n' '{}'\n  exit 0\nfi\ncat > /dev/null\n",
+                calls.display(),
+                injected
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&fake_bin, PermissionsExt::from_mode(0o755)).unwrap();
+
+        let config = dir.path().join("config");
+        fs::create_dir_all(&config).unwrap();
+        install_agy_plugin_with_bin(&config, Some(&fake_bin)).unwrap();
+        let script = config.join("plugins/argus/argus-hook.sh");
+        let tty = dir.path().join("tty");
+
+        // idle（SessionStart）：送出燈號並回傳交接 context
+        fs::write(&tty, "").unwrap();
+        let idle = Command::new("sh")
+            .arg(&script)
+            .arg("idle")
+            .env("ARGUS_TTY", &tty)
+            .env("ARGUS_NO_TTY_LOOKUP", "1")
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&idle.stdout).trim(), injected);
+        assert_eq!(
+            fs::read_to_string(&tty).unwrap(),
+            "\x1b]7777;argus;idle;agy\x07"
+        );
+        assert_eq!(
+            fs::read_to_string(&calls).unwrap().trim(),
+            "--handoff-context agy"
+        );
+
+        // running 與 done：只寫燈號、不呼叫 --handoff-context、固定回 {}
+        for state in ["running", "done"] {
+            fs::write(&tty, "").unwrap();
+            let out = Command::new("sh")
+                .arg(&script)
+                .arg(state)
+                .env("ARGUS_TTY", &tty)
+                .env("ARGUS_NO_TTY_LOOKUP", "1")
+                .stdin(std::process::Stdio::null())
+                .output()
+                .unwrap();
+            assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "{}");
+            assert_eq!(
+                fs::read_to_string(&tty).unwrap(),
+                format!("\x1b]7777;argus;{state};agy\x07")
+            );
+        }
+        assert_eq!(fs::read_to_string(&calls).unwrap().lines().count(), 1);
+
+        // 執行檔沒輸出（例如失敗）或沒有執行檔時，都要退回 {}
+        let empty_bin = dir.path().join("argus-empty");
+        fs::write(&empty_bin, "#!/bin/sh\nexit 1\n").unwrap();
+        fs::set_permissions(&empty_bin, PermissionsExt::from_mode(0o755)).unwrap();
+        install_agy_plugin_with_bin(&config, Some(&empty_bin)).unwrap();
+        fs::write(&tty, "").unwrap();
+        let fallback = Command::new("sh")
+            .arg(&script)
+            .arg("idle")
+            .env("ARGUS_TTY", &tty)
+            .env("ARGUS_NO_TTY_LOOKUP", "1")
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&fallback.stdout).trim(), "{}");
+
+        install_agy_plugin(&config).unwrap();
+        fs::write(&tty, "").unwrap();
+        let no_bin = Command::new("sh")
+            .arg(&script)
+            .arg("idle")
+            .env("ARGUS_TTY", &tty)
+            .env("ARGUS_NO_TTY_LOOKUP", "1")
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&no_bin.stdout).trim(), "{}");
     }
 
     /// 看到訊號後不再讀、子行程又多印了東西時，macOS 會卡在等子行程結束（CI 曾卡 50 分鐘）。

@@ -1,9 +1,13 @@
 //! 交接後清除對話，讓新對話自動讀 HANDOFF.md。
 //!
 //! 使用者交接完按「清除對話」時，前端先呼叫 [`handoff_mark`] 在 `~/.argus/handoff/<分頁 id>`
-//! 留一個記號，再送 `/clear`。Claude 清除後觸發 SessionStart（matcher `clear`）hook，
-//! 執行 `argus --handoff-context`：同一個分頁有剛留下的記號才請 Claude 先讀 HANDOFF.md，
-//! 讀完就刪掉記號。平常按「新對話」或自己打 `/clear` 沒有記號，什麼都不加。
+//! 留一個記號，再送 `/clear`：
+//! - Claude 清除後立刻觸發 SessionStart（matcher `clear`）hook，執行 `argus --handoff-context`：
+//!   同一個分頁有剛留下的記號才請 Claude 先讀 HANDOFF.md，讀完就刪掉記號。
+//! - agy 清除後要等使用者送出第一則訊息才觸發 SessionStart（`idle`）hook，因此 agy 的記號
+//!   有效時間較長（30 分鐘），有記號時以 `injectSteps` 回傳，沒記號回傳 `{}`。
+//!
+//! 平常按「新對話」或自己打 `/clear` 沒有記號，什麼都不加。
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -11,8 +15,34 @@ use std::time::{Duration, SystemTime};
 
 use crate::hook::TAB_ENV;
 
-/// 記號留太久（例如按了清除但 `/clear` 沒送出去）就不算數，免得之後隨便一次清除被當成交接。
+/// Claude 清除後馬上觸發；記號留太久（例如按了清除但 `/clear` 沒送出去）就不算數。
 const MARK_TTL: Duration = Duration::from_secs(120);
+
+/// agy 清除後要等使用者送出第一句話才觸發 SessionStart，因此記號保留 30 分鐘。
+const AGY_MARK_TTL: Duration = Duration::from_secs(30 * 60);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MarkAgent {
+    Claude,
+    Agy,
+}
+
+impl MarkAgent {
+    fn from_mark(content: &str) -> Self {
+        if content.trim() == "agy" {
+            Self::Agy
+        } else {
+            Self::Claude
+        }
+    }
+
+    fn ttl(self) -> Duration {
+        match self {
+            Self::Claude => MARK_TTL,
+            Self::Agy => AGY_MARK_TTL,
+        }
+    }
+}
 
 /// 給新對話的說明：只請它先讀，不把整份檔案塞進來（HANDOFF.md 可能很長，標題寫法也因人而異）。
 const CONTEXT: &str = "This conversation was started right after a handoff (the user cleared the previous conversation in Argus). \
@@ -104,16 +134,18 @@ fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
 
-fn mark_in(dir: &Path, id: &str) -> Result<(), String> {
+fn mark_in(dir: &Path, id: &str, agent: Option<&str>) -> Result<(), String> {
     if !valid_id(id) {
         return Err("無效的分頁 id".into());
     }
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    fs::write(dir.join(id), "").map_err(|e| e.to_string())
+    let body = if agent == Some("agy") { "agy" } else { "" };
+    fs::write(dir.join(id), body).map_err(|e| e.to_string())
 }
 
-/// 取出記號（一定刪掉），回傳它是不是在有效時間內留下的。
-fn take_in(dir: &Path, id: &str, now: SystemTime) -> bool {
+/// 取出記號（一定刪掉），回傳它是不是同一個 agent 在有效時間內留下的。
+/// 舊版空檔視為 Claude（120 秒）；內容為 `agy` 則套用 30 分鐘有效時間。
+fn take_in(dir: &Path, id: &str, expected: MarkAgent, now: SystemTime) -> bool {
     if !valid_id(id) {
         return false;
     }
@@ -121,25 +153,55 @@ fn take_in(dir: &Path, id: &str, now: SystemTime) -> bool {
     let Ok(modified) = fs::metadata(&path).and_then(|m| m.modified()) else {
         return false;
     };
+    let content = fs::read_to_string(&path).unwrap_or_default();
     let _ = fs::remove_file(&path);
+    let stored = MarkAgent::from_mark(&content);
+    if stored != expected {
+        return false;
+    }
     now.duration_since(modified)
-        .map(|age| age <= MARK_TTL)
+        .map(|age| age <= stored.ttl())
         .unwrap_or(true)
 }
 
 /// 前端在送 `/clear` 前呼叫：記下這個分頁接下來的清除是交接後的清除。
 #[tauri::command]
-pub fn handoff_mark(id: String) -> Result<(), String> {
+pub fn handoff_mark(id: String, agent: Option<String>) -> Result<(), String> {
     let dir = marks_dir().ok_or("找不到家目錄")?;
-    mark_in(&dir, &id)
+    mark_in(&dir, &id, agent.as_deref())
 }
 
-/// `argus --handoff-context`：SessionStart（clear）hook。有記號就在 stdout 回傳要加進新對話的說明。
-pub fn context_main() {
+/// `argus --handoff-context [agy]`：交接後清除對話的 SessionStart hook。
+/// - 無參數（Claude）：有記號就在 stdout 回傳要加進新對話的說明，沒記號什麼都不印。
+/// - `agy`：有記號回傳 `injectSteps` JSON，沒記號一律回傳 `{}`。
+pub fn context_main(args: &[String]) {
+    match args.first().map(String::as_str) {
+        None => {
+            let id = std::env::var(TAB_ENV).unwrap_or_default();
+            let Some(dir) = marks_dir() else { return };
+            if take_in(&dir, &id, MarkAgent::Claude, SystemTime::now()) {
+                print!("{}", context_json());
+            }
+        }
+        Some("agy") => println!("{}", agy_hook_response()),
+        Some(_) => {}
+    }
+}
+
+/// agy SessionStart（`idle`）hook 要印到 stdout 的 JSON：有有效記號就帶 `injectSteps`，否則 `{}`。
+pub fn agy_hook_response() -> String {
     let id = std::env::var(TAB_ENV).unwrap_or_default();
-    let Some(dir) = marks_dir() else { return };
-    if take_in(&dir, &id, SystemTime::now()) {
-        print!("{}", context_json());
+    let Some(dir) = marks_dir() else {
+        return "{}".into();
+    };
+    agy_response_in(&dir, &id, SystemTime::now())
+}
+
+fn agy_response_in(dir: &Path, id: &str, now: SystemTime) -> String {
+    if take_in(dir, id, MarkAgent::Agy, now) {
+        agy_context_json()
+    } else {
+        "{}".into()
     }
 }
 
@@ -153,6 +215,18 @@ fn context_json() -> String {
     .to_string()
 }
 
+/// agy hook 格式嚴格：最外層只能有 `injectSteps`，`systemMessage` 必須是巢狀物件。
+fn agy_context_json() -> String {
+    serde_json::json!({
+        "injectSteps": [{
+            "systemMessage": {
+                "systemMessage": CONTEXT,
+            }
+        }]
+    })
+    .to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -162,37 +236,113 @@ mod tests {
     #[test]
     fn mark_is_used_once() {
         let dir = tempfile::tempdir().unwrap();
-        mark_in(dir.path(), ID).unwrap();
-        assert!(take_in(dir.path(), ID, SystemTime::now()));
+        mark_in(dir.path(), ID, None).unwrap();
+        assert!(take_in(
+            dir.path(),
+            ID,
+            MarkAgent::Claude,
+            SystemTime::now()
+        ));
         // 讀過就刪掉：之後一般的 /clear 不會再觸發
-        assert!(!take_in(dir.path(), ID, SystemTime::now()));
+        assert!(!take_in(
+            dir.path(),
+            ID,
+            MarkAgent::Claude,
+            SystemTime::now()
+        ));
         assert!(!dir.path().join(ID).exists());
     }
 
     #[test]
     fn other_tabs_and_missing_marks_do_nothing() {
         let dir = tempfile::tempdir().unwrap();
-        mark_in(dir.path(), ID).unwrap();
-        assert!(!take_in(dir.path(), "other-tab", SystemTime::now()));
-        assert!(!take_in(dir.path(), "", SystemTime::now()));
+        mark_in(dir.path(), ID, None).unwrap();
+        assert!(!take_in(
+            dir.path(),
+            "other-tab",
+            MarkAgent::Claude,
+            SystemTime::now()
+        ));
+        assert!(!take_in(
+            dir.path(),
+            "",
+            MarkAgent::Claude,
+            SystemTime::now()
+        ));
         assert!(dir.path().join(ID).exists());
     }
 
     #[test]
     fn stale_marks_are_dropped() {
         let dir = tempfile::tempdir().unwrap();
-        mark_in(dir.path(), ID).unwrap();
+        mark_in(dir.path(), ID, None).unwrap();
         let later = SystemTime::now() + MARK_TTL + Duration::from_secs(1);
-        assert!(!take_in(dir.path(), ID, later));
+        assert!(!take_in(dir.path(), ID, MarkAgent::Claude, later));
         assert!(!dir.path().join(ID).exists());
+    }
+
+    #[test]
+    fn agy_mark_lasts_thirty_minutes_and_claude_stays_two_minutes() {
+        let dir = tempfile::tempdir().unwrap();
+        mark_in(dir.path(), ID, Some("agy")).unwrap();
+        let after_claude_ttl = SystemTime::now() + MARK_TTL + Duration::from_secs(60);
+        assert!(take_in(dir.path(), ID, MarkAgent::Agy, after_claude_ttl));
+        assert!(!dir.path().join(ID).exists());
+
+        mark_in(dir.path(), ID, Some("agy")).unwrap();
+        let expired = SystemTime::now() + AGY_MARK_TTL + Duration::from_secs(1);
+        assert!(!take_in(dir.path(), ID, MarkAgent::Agy, expired));
+        assert!(!dir.path().join(ID).exists());
+
+        // 舊格式（空檔）視為 Claude，超過 120 秒仍過期，也不會被當成 agy 記號
+        fs::write(dir.path().join(ID), "").unwrap();
+        assert!(!take_in(dir.path(), ID, MarkAgent::Agy, SystemTime::now()));
+        fs::write(dir.path().join(ID), "").unwrap();
+        assert!(take_in(
+            dir.path(),
+            ID,
+            MarkAgent::Claude,
+            SystemTime::now() + MARK_TTL - Duration::from_secs(1)
+        ));
+    }
+
+    #[test]
+    fn agy_response_is_strict_inject_steps_or_empty_object() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(agy_response_in(dir.path(), ID, SystemTime::now()), "{}");
+
+        mark_in(dir.path(), ID, Some("agy")).unwrap();
+        let out = agy_response_in(dir.path(), ID, SystemTime::now());
+        let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+        let top = v.as_object().unwrap();
+        assert_eq!(top.len(), 1, "最外層只能有 injectSteps：{out}");
+        let steps = top["injectSteps"].as_array().unwrap();
+        assert_eq!(steps.len(), 1);
+        let step = steps[0].as_object().unwrap();
+        assert_eq!(step.len(), 1);
+        let msg_obj = step["systemMessage"].as_object().unwrap();
+        assert_eq!(msg_obj.len(), 1);
+        assert!(
+            msg_obj["systemMessage"]
+                .as_str()
+                .unwrap()
+                .contains("HANDOFF.md")
+        );
+
+        // 讀完就刪掉，下一次回傳 {}
+        assert_eq!(agy_response_in(dir.path(), ID, SystemTime::now()), "{}");
     }
 
     #[test]
     fn ids_cannot_escape_the_directory() {
         let dir = tempfile::tempdir().unwrap();
         for bad in ["../x", "a/b", "..", r"a\b", ""] {
-            assert!(mark_in(dir.path(), bad).is_err(), "{bad}");
-            assert!(!take_in(dir.path(), bad, SystemTime::now()), "{bad}");
+            assert!(mark_in(dir.path(), bad, None).is_err(), "{bad}");
+            assert!(
+                !take_in(dir.path(), bad, MarkAgent::Claude, SystemTime::now()),
+                "{bad}"
+            );
+            assert_eq!(agy_response_in(dir.path(), bad, SystemTime::now()), "{}");
         }
     }
 

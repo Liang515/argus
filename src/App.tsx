@@ -710,13 +710,14 @@ export default function App() {
     refocusTerminal();
   }, [refocusTerminal]);
 
-  /** 交接後清除：Claude 先留記號，清除後的新對話才會被提醒先讀 HANDOFF.md（見 handoff.rs）。 */
+  /** 交接後清除：Claude 與 agy 先留記號，清除後的新對話才會被提醒先讀 HANDOFF.md（見 handoff.rs）。 */
   const clearAfterHandoff = useCallback(async () => {
     const { activeId: active, runningAgents: ra } = latest.current;
     if (!active) return;
     setHandoffs(({ [active]: _gone, ...rest }) => rest);
-    if ((ra[active] ?? "claude") === "claude") {
-      await invoke("handoff_mark", { id: active }).catch(() => {});
+    const agent = ra[active] ?? "claude";
+    if (agent === "claude" || agent === "agy") {
+      await invoke("handoff_mark", { id: active, agent }).catch(() => {});
     }
     await agentAction("new");
   }, [agentAction]);

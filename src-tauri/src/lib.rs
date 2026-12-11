@@ -147,9 +147,9 @@ pub fn hook_summary_main() {
     activity::hook_summary_main();
 }
 
-/// `argus --handoff-context`：交接後清除對話的 SessionStart hook（見 handoff.rs）。
-pub fn handoff_context_main() {
-    handoff::context_main();
+/// `argus --handoff-context [agy]`：交接後清除對話的 SessionStart hook（見 handoff.rs）。
+pub fn handoff_context_main(args: &[String]) {
+    handoff::context_main(args);
 }
 
 /// `argus --handoff-prompt`：送出交接指令時補說明的 UserPromptSubmit hook（見 handoff.rs）。
