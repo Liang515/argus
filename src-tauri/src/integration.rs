@@ -592,10 +592,25 @@ mod tests {
             let mut out = Vec::new();
             let mut buf = [0u8; 4096];
             let mut sent = false;
-            while let Ok(n) = reader.read(&mut buf) {
-                if n == 0 {
-                    break;
-                }
+            loop {
+                // 提早結束時記下原因：只有測試失敗時 libtest 才會印出來（追 CI 偶發失敗用）
+                let n = match reader.read(&mut buf) {
+                    Ok(0) => {
+                        eprintln!(
+                            "read_until：讀到結尾，已收 {:?}",
+                            String::from_utf8_lossy(&out)
+                        );
+                        break;
+                    }
+                    Ok(n) => n,
+                    Err(e) => {
+                        eprintln!(
+                            "read_until：讀取錯誤 {e:?}，已收 {:?}",
+                            String::from_utf8_lossy(&out)
+                        );
+                        break;
+                    }
+                };
                 if !sent {
                     out.extend_from_slice(&buf[..n]);
                     if out.windows(marker.len()).any(|w| w == marker) {
@@ -792,13 +807,14 @@ mod tests {
         let mut child = pair.slave.spawn_command(cmd).unwrap();
         drop(pair.slave);
         let reader = pair.master.try_clone_reader().unwrap();
-        let out =
-            read_until(reader, b"7777", Duration::from_secs(5)).expect("終端機沒收到燈號訊號");
+        // 等完整訊號（含結尾 \x07），不只等到 7777：讀取剛好在訊號中間切開時才不會誤判
+        read_until(
+            reader,
+            b"\x1b]7777;argus;running\x07",
+            Duration::from_secs(5),
+        )
+        .expect("終端機沒收到燈號訊號");
         wait_or_kill(&mut *child, Duration::from_secs(5));
-        assert!(
-            String::from_utf8_lossy(&out).contains("\x1b]7777;argus;running\x07"),
-            "{out:?}"
-        );
         assert_eq!(fs::read_to_string(&stale).unwrap(), "", "不該寫到舊的分頁");
     }
 
