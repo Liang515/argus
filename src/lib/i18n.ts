@@ -90,6 +90,12 @@ const zh = {
   "side.loading": "讀取中…",
   "side.notRepo": "不是 git repo",
   "side.noChanges": "沒有未提交的變更",
+  "side.diffLoading": "載入差異中…",
+  "side.diffBinary": "二進位檔案，無法預覽文字差異。",
+  "side.diffEmpty": "沒有文字差異。",
+  "side.diffTruncated": "差異過長已截斷",
+  "side.diffOpenEditor": "用編輯器看完整檔案",
+  "side.diffFailed": "無法讀取差異：{err}",
   "side.handoffPitch":
     "讓 agent 每做完一段就把進度寫進 HANDOFF.md，這裡會即時顯示，換人或換 agent 接手也不會斷。",
   "side.handoffTitle": "在專案根目錄的 CLAUDE.md 加上交接規則（沒有就建立），下次開對話時生效",
@@ -343,6 +349,12 @@ const en: Record<MessageKey, string> = {
   "side.loading": "Loading…",
   "side.notRepo": "Not a Git repository",
   "side.noChanges": "No uncommitted changes",
+  "side.diffLoading": "Loading diff…",
+  "side.diffBinary": "Binary file — no text diff available.",
+  "side.diffEmpty": "No text changes.",
+  "side.diffTruncated": "Diff truncated",
+  "side.diffOpenEditor": "Open full file",
+  "side.diffFailed": "Couldn't load diff: {err}",
   "side.handoffPitch":
     "Have the agent write its progress to HANDOFF.md after each step. It shows up here as it changes, so another person or agent can pick up where it left off.",
   "side.handoffTitle":

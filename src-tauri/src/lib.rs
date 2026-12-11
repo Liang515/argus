@@ -204,6 +204,7 @@ pub fn run() {
             workspace::recap_save,
             git::git_branch,
             project::git_status,
+            project::git_diff_file,
             project::read_project_doc,
             project::open_in,
             project::create_worktree,

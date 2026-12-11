@@ -5,6 +5,17 @@ import { t, translateError } from "./i18n";
 export interface GitChange {
   code: string;
   path: string;
+  /** 相對於 HEAD 的新增行數（二進位檔與未追蹤檔沒有） */
+  added?: number;
+  /** 相對於 HEAD 的刪除行數（二進位檔與未追蹤檔沒有） */
+  deleted?: number;
+}
+
+export interface GitFileDiff {
+  content: string;
+  truncated: boolean;
+  binary: boolean;
+  abs_path?: string;
 }
 
 export interface ProjectDoc {
