@@ -59,7 +59,7 @@ const zh = {
   "side.tabActivity": "活動",
   "side.tabChanges": "變更",
   "side.tabHandoff": "交接",
-  "reply.empty": "Claude 每次做完，對你說的話會留在這裡（最近 20 則，重開 Argus 也還在）。",
+  "reply.empty": "agent 每次做完，對你說的話會留在這裡（最近 20 則，重開 Argus 也還在）。",
   "reply.review": "請其他分頁審查",
   "reply.reviewTitle": "把回覆存成暫存檔，並將審查指令填進目標分頁輸入框（不自動送出）",
   "reply.reviewReturn": "送回原分頁",
@@ -309,7 +309,7 @@ const en: Record<MessageKey, string> = {
   "side.tabChanges": "Changes",
   "side.tabHandoff": "Handoff",
   "reply.empty":
-    "Each time Claude finishes, what it told you stays here (the last 20, kept after Argus restarts).",
+    "Each time an agent finishes, what it told you stays here (the last 20, kept after Argus restarts).",
   "reply.review": "Ask another tab to review",
   "reply.reviewTitle":
     "Save this reply to a temp file and fill a review prompt into the target tab (won't press Enter)",

@@ -83,8 +83,8 @@ fn clip_bytes(s: &str, max: usize) -> String {
     format!("{}…", &s[..end])
 }
 
-/// 對話紀錄（JSONL）最後一則有文字的 assistant 訊息。
-fn last_assistant_in_transcript(path: &Path) -> Option<String> {
+/// 讀檔案尾端（最多 [`TRANSCRIPT_TAIL`] 位元組），避免超長對話紀錄吃掉記憶體。
+fn read_tail(path: &Path) -> Option<String> {
     let mut file = fs::File::open(path).ok()?;
     let len = file.metadata().ok()?.len();
     if len > TRANSCRIPT_TAIL {
@@ -92,7 +92,12 @@ fn last_assistant_in_transcript(path: &Path) -> Option<String> {
     }
     let mut buf = Vec::new();
     file.take(TRANSCRIPT_TAIL).read_to_end(&mut buf).ok()?;
-    let text = String::from_utf8_lossy(&buf);
+    Some(String::from_utf8_lossy(&buf).into_owned())
+}
+
+/// 對話紀錄（JSONL）最後一則有文字的 assistant 訊息（Claude Code）。
+fn last_assistant_in_transcript(path: &Path) -> Option<String> {
+    let text = read_tail(path)?;
     text.lines().rev().find_map(|line| {
         let v: Value = serde_json::from_str(line).ok()?;
         if v.get("type").and_then(Value::as_str) != Some("assistant") {
@@ -110,6 +115,40 @@ fn last_assistant_in_transcript(path: &Path) -> Option<String> {
     })
 }
 
+/// agy 對話紀錄（`transcript_full.jsonl`／`transcript.jsonl`）本輪最後一則有文字的回覆。
+/// 若傳入精簡版 `transcript.jsonl`，優先改讀同目錄未截斷的 `transcript_full.jsonl`；
+/// 往回掃到 `USER_INPUT` 就停，避免本輪沒回覆時重複存到上一輪的話。
+fn last_agy_reply_in_transcript(path: &Path) -> Option<String> {
+    let target = if path.file_name().and_then(|n| n.to_str()) == Some("transcript.jsonl") {
+        let full = path.with_file_name("transcript_full.jsonl");
+        if full.is_file() {
+            full
+        } else {
+            path.to_path_buf()
+        }
+    } else {
+        path.to_path_buf()
+    };
+    let text = read_tail(&target)?;
+    for line in text.lines().rev() {
+        let Ok(v) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        match v.get("type").and_then(Value::as_str) {
+            Some("USER_INPUT") => return None,
+            Some("PLANNER_RESPONSE") => {
+                if let Some(content) = v.get("content").and_then(Value::as_str)
+                    && !content.trim().is_empty()
+                {
+                    return Some(content.to_string());
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -122,17 +161,54 @@ fn next_id(at: u64) -> String {
     format!("{at:x}-{:x}-{seq:x}", std::process::id())
 }
 
+/// 存一則回覆到專案的 JSONL，回傳存檔 id；內容為空或存不了就是 None。
+fn save_reply(
+    dir: &Path,
+    project: &str,
+    agent: &str,
+    session: Option<String>,
+    text: &str,
+) -> Option<String> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let at = now_ms();
+    let reply = Reply {
+        id: next_id(at),
+        at,
+        agent: agent.into(),
+        session,
+        text: clip_bytes(trimmed, MAX_REPLY_BYTES),
+    };
+    append(dir, project, &reply).ok()?;
+    Some(reply.id)
+}
+
 /// 從已解析的 Stop hook 資料存一則回覆，回傳存檔 id；不是 Stop、沒有回覆內容或存不了就是 None。
+/// 同時支援 Claude Code（snake_case）與 agy（camelCase＋`transcriptPath`）。
 /// `project_override` 是分頁開啟時的專案路徑（[`PROJECT_ENV`]），優先使用它讓在子目錄執行的 agent
 /// 仍歸到同一個分頁的專案。
 pub fn record_from_value(dir: &Path, v: &Value, project_override: Option<&str>) -> Option<String> {
-    // 目前只有 Claude Code 的 Stop 帶得到回覆（agy 用 camelCase 的 hookEventName）
-    if v.get("hook_event_name").and_then(Value::as_str) != Some("Stop") {
-        return None;
-    }
     let project = project_override
         .filter(|p| !p.trim().is_empty())
         .or_else(|| v.get("cwd").and_then(Value::as_str))?;
+    if v.get("hookEventName").and_then(Value::as_str) == Some("Stop") {
+        if v.get("terminationReason").and_then(Value::as_str) == Some("USER_CANCELED") {
+            return None;
+        }
+        let transcript = v.get("transcriptPath").and_then(Value::as_str)?;
+        let text = last_agy_reply_in_transcript(Path::new(transcript))?;
+        let session = v
+            .get("conversationId")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .map(str::to_string);
+        return save_reply(dir, project, "agy", session, &text);
+    }
+    if v.get("hook_event_name").and_then(Value::as_str) != Some("Stop") {
+        return None;
+    }
     let text = v
         .get("last_assistant_message")
         .and_then(Value::as_str)
@@ -142,19 +218,11 @@ pub fn record_from_value(dir: &Path, v: &Value, project_override: Option<&str>) 
             let transcript = v.get("transcript_path").and_then(Value::as_str)?;
             last_assistant_in_transcript(Path::new(transcript))
         })?;
-    let at = now_ms();
-    let reply = Reply {
-        id: next_id(at),
-        at,
-        agent: "claude".into(),
-        session: v
-            .get("session_id")
-            .and_then(Value::as_str)
-            .map(str::to_string),
-        text: clip_bytes(text.trim(), MAX_REPLY_BYTES),
-    };
-    append(dir, project, &reply).ok()?;
-    Some(reply.id)
+    let session = v
+        .get("session_id")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    save_reply(dir, project, "claude", session, &text)
 }
 
 #[cfg(test)]
@@ -546,5 +614,88 @@ mod tests {
         assert!(!b.exists());
         assert!(c.exists());
         assert!(keep.exists());
+    }
+
+    #[test]
+    fn stores_agy_stop_replies_from_transcript() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = tempfile::tempdir().unwrap();
+        let logs = dir.path().join("logs");
+        fs::create_dir_all(&logs).unwrap();
+
+        let compact = logs.join("transcript.jsonl");
+        let full = logs.join("transcript_full.jsonl");
+        let lines = [
+            json!({"step_index": 0, "type": "USER_INPUT", "content": "第一題"}),
+            json!({"step_index": 1, "type": "PLANNER_RESPONSE", "content": "第一題回覆"}),
+            json!({"step_index": 2, "type": "USER_INPUT", "content": "第二題"}),
+            json!({"step_index": 3, "type": "PLANNER_RESPONSE", "tool_calls": [{"name": "read_file"}]}),
+            json!({"step_index": 4, "type": "GENERIC", "content": "tool output"}),
+            json!({"step_index": 5, "type": "PLANNER_RESPONSE", "content": "第二題完整回覆"}),
+        ];
+        fs::write(
+            &full,
+            lines
+                .iter()
+                .map(Value::to_string)
+                .collect::<Vec<_>>()
+                .join("\n"),
+        )
+        .unwrap();
+        // 精簡版內容刻意不同，確認傳入 transcript.jsonl 時會優先讀未截斷的 transcript_full.jsonl
+        fs::write(
+            &compact,
+            json!({"step_index": 5, "type": "PLANNER_RESPONSE", "content": "截斷版"}).to_string(),
+        )
+        .unwrap();
+
+        let store = dir.path().join("replies");
+        let payload = json!({
+            "hookEventName": "Stop",
+            "conversationId": "conv-1",
+            "cwd": project.path(),
+            "terminationReason": "NO_TOOL_CALL",
+            "transcriptPath": compact,
+        });
+        let id = record_from_value(&store, &payload, None).unwrap();
+        let listed = list(&store, &project.path().to_string_lossy());
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].id, id);
+        assert_eq!(listed[0].agent, "agy");
+        assert_eq!(listed[0].session.as_deref(), Some("conv-1"));
+        assert_eq!(listed[0].text, "第二題完整回覆");
+
+        // 使用者取消的回合不存
+        let canceled = json!({
+            "hookEventName": "Stop",
+            "conversationId": "conv-1",
+            "cwd": project.path(),
+            "terminationReason": "USER_CANCELED",
+            "transcriptPath": full,
+        });
+        assert!(record_from_value(&store, &canceled, None).is_none());
+
+        // 本輪沒有回覆（最後是 USER_INPUT + tool）時，不應重複存上一輪的回覆
+        let no_reply = logs.join("no_reply.jsonl");
+        fs::write(
+            &no_reply,
+            [
+                json!({"step_index": 0, "type": "PLANNER_RESPONSE", "content": "舊回覆"}),
+                json!({"step_index": 1, "type": "USER_INPUT", "content": "新問題"}),
+                json!({"step_index": 2, "type": "PLANNER_RESPONSE", "tool_calls": [{"name": "run_command"}]}),
+            ]
+            .iter()
+            .map(Value::to_string)
+            .collect::<Vec<_>>()
+            .join("\n"),
+        )
+        .unwrap();
+        let stopped_empty = json!({
+            "hookEventName": "Stop",
+            "cwd": project.path(),
+            "terminationReason": "ERROR",
+            "transcriptPath": no_reply,
+        });
+        assert!(record_from_value(&store, &stopped_empty, None).is_none());
     }
 }
