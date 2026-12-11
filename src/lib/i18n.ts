@@ -93,7 +93,6 @@ const zh = {
   "agent.handoffPrompt":
     "交接：更新專案根目錄的 HANDOFF.md（目前狀態、變更檔案、待辦下一步），寫完就停，不要繼續做其他事。",
   "agent.handoffWriting": "交接中…",
-  "agent.handoffReady": "交接完成",
   "agent.handoffClear": "清除對話",
   "agent.handoffClearTitle": "清掉目前對話（{cmd}），下一個對話從 HANDOFF.md 接手",
   "agent.handoffCancel": "取消",
@@ -336,7 +335,6 @@ const en: Record<MessageKey, string> = {
   "agent.handoffPrompt":
     "Handoff: update HANDOFF.md in the project root (current status, modified files, next steps), then stop without doing anything else.",
   "agent.handoffWriting": "Handing off…",
-  "agent.handoffReady": "Handoff done",
   "agent.handoffClear": "Clear chat",
   "agent.handoffClearTitle":
     "Clear this conversation ({cmd}); the next one picks up from HANDOFF.md",

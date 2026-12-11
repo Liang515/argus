@@ -5,7 +5,6 @@ import {
   ChevronDown,
   Copy,
   Download,
-  FileCheck,
   History,
   Loader2,
   SquarePen,
@@ -97,14 +96,12 @@ function AgentButtonsInner({
     const ready = handoff === "confirm" && mode === "session";
     return (
       <div className="flex shrink-0 items-center gap-1">
-        <span className="flex h-7 items-center gap-1.5 px-2.5 text-[12px] text-deck-muted">
-          {ready ? (
-            <FileCheck size={13} className="text-deck-accent" />
-          ) : (
+        {!ready && (
+          <span className="flex h-7 items-center gap-1.5 px-2.5 text-[12px] text-deck-muted">
             <Loader2 size={13} className="animate-spin" />
-          )}
-          {ready ? t("agent.handoffReady") : t("agent.handoffWriting")}
-        </span>
+            {t("agent.handoffWriting")}
+          </span>
+        )}
         {ready && (
           <button
             type="button"
