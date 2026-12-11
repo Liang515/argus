@@ -271,7 +271,12 @@ export class TerminalSession {
     this.term.open(this.element);
     try {
       const webgl = new WebglAddon();
-      webgl.onContextLoss(() => webgl.dispose());
+      // GPU 掉了（睡眠、開發版熱更新）就退回 DOM renderer；兩者字寬不同，要重量欄數，
+      // 否則畫面會比容器寬、蓋到側欄
+      webgl.onContextLoss(() => {
+        webgl.dispose();
+        this.fit();
+      });
       this.term.loadAddon(webgl);
     } catch {
       // WebGL 不可用時退回預設 DOM renderer

@@ -1078,7 +1078,7 @@ export default function App() {
         onShowSidebar={flipSidebar}
       />
       <div className="flex min-h-0 flex-1">
-        <main ref={stageRef} className="relative min-h-0 min-w-0 flex-1">
+        <main ref={stageRef} className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
           {tabs.map((tab) => (
             <TerminalHost key={tab.id} session={sessionFor(tab)} active={tab.id === activeId} />
           ))}
