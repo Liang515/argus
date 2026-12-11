@@ -6,6 +6,7 @@ import { rank } from "../lib/fuzzy";
 import { lang, t } from "../lib/i18n";
 import type { GitChange } from "../lib/project";
 import { type ProjectRecap, projectStatus, relativeTime } from "../lib/recap";
+import { type Reply, replyExcerpt } from "../lib/replies";
 import type { ClaudeStatus } from "../lib/status";
 import { shortPath, type Tab, tabName } from "../lib/tabs";
 import { StatusDot } from "./TabBar";
@@ -38,6 +39,10 @@ export function RecapPanel({
   const [selected, setSelected] = useState(0);
   // 每個專案的未提交變更數；null 代表不是 git repo
   const [dirty, setDirty] = useState<Record<string, number | null>>({});
+  // 每個專案最後一則回覆的純文字摘錄（取自 ~/.argus/replies/）
+  const [lastReplies, setLastReplies] = useState<Record<string, { text: string; agent: string }>>(
+    {},
+  );
   // 打開時算一次相對時間就好，面板開著不會太久
   const [now] = useState(Date.now);
   const [error, setError] = useState<string | null>(null);
@@ -66,6 +71,15 @@ export function RecapPanel({
           if (alive.current) setDirty((prev) => ({ ...prev, [path]: changes?.length ?? null }));
         })
         .catch(() => {});
+      invoke<Reply[]>("replies_list", { path })
+        .then((list) => {
+          const first = list[0];
+          const text = first ? replyExcerpt(first.text) : "";
+          if (alive.current && text) {
+            setLastReplies((prev) => ({ ...prev, [path]: { text, agent: first.agent } }));
+          }
+        })
+        .catch(() => {});
     }
   }, [pathsKey]);
 
@@ -82,8 +96,14 @@ export function RecapPanel({
   }, [onClose]);
 
   const items = useMemo(
-    () => rank(shown, query, (r) => [tabName(r.path), r.prompt ?? "", r.path]),
-    [shown, query],
+    () =>
+      rank(shown, query, (r) => [
+        tabName(r.path),
+        r.prompt ?? "",
+        lastReplies[r.path]?.text ?? "",
+        r.path,
+      ]),
+    [shown, query, lastReplies],
   );
   const current = Math.min(selected, items.length - 1);
 
@@ -161,6 +181,7 @@ export function RecapPanel({
               const { status, tabId } = projectStatus(recap.path, tabs, statuses);
               const branch = tabId ? branches[tabId] : null;
               const uncommitted = dirty[recap.path];
+              const lastReply = lastReplies[recap.path];
               const agent = (tabId && runningAgents[tabId]) || recap.agent;
               return (
                 // biome-ignore lint/a11y/useKeyWithClickEvents: 鍵盤操作由輸入框統一處理
@@ -195,7 +216,7 @@ export function RecapPanel({
                     )}
                   </div>
                   <p
-                    className={`mt-0.5 line-clamp-2 pl-4 text-[12px] ${
+                    className={`mt-0.5 ${lastReply ? "line-clamp-1" : "line-clamp-2"} pl-4 text-[12px] ${
                       recap.prompt ? "text-deck-text/85" : "text-deck-muted italic"
                     }`}
                   >
@@ -207,6 +228,22 @@ export function RecapPanel({
                     )}
                     {recap.prompt ?? t("recap.noPrompt")}
                   </p>
+                  {lastReply && (
+                    <p
+                      title={lastReply.text}
+                      className="line-clamp-1 pl-4 text-[12px] text-deck-muted"
+                    >
+                      <span className="mr-1 text-deck-muted/70">↳</span>
+                      {lastReply.agent !== agent && (
+                        <span>
+                          {t("recap.promptBy", {
+                            agent: AGENTS[lastReply.agent as AgentId]?.label ?? lastReply.agent,
+                          })}
+                        </span>
+                      )}
+                      {lastReply.text}
+                    </p>
+                  )}
                   <Facts recap={recap} uncommitted={uncommitted} closed={tabId === null} />
                 </li>
               );
