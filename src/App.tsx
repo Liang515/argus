@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { getCurrentWindow, UserAttentionType } from "@tauri-apps/api/window";
 import { ask, message, open } from "@tauri-apps/plugin-dialog";
 import type { Update } from "@tauri-apps/plugin-updater";
 import { FolderOpen } from "lucide-react";
@@ -22,6 +22,7 @@ import {
   isAgentId,
   preferredAgent,
 } from "./lib/agents";
+import { pendingAttentionCount, shouldNotifyTransition, windowTitle } from "./lib/attention";
 import { findCollisions } from "./lib/collision";
 import { type CustomAgent, parseCustomAgents } from "./lib/customAgents";
 import { nextFontSize, parseFontSize } from "./lib/fontSize";
@@ -198,6 +199,7 @@ export default function App() {
   const [update, setUpdate] = useState<Update | null>(null);
   const [updating, setUpdating] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
+  const [windowFocused, setWindowFocused] = useState(() => document.hasFocus());
   const [recent, setRecent] = useState<string[]>([]);
   // all：一般切換器；duplicate：⌘⇧T 選擇怎麼在同專案再開分頁
   const [palette, setPalette] = useState<"all" | "duplicate" | null>(null);
@@ -512,10 +514,11 @@ export default function App() {
     };
   }, [tabs]);
 
-  // 只有目前分頁、且視窗在前景時閃游標
+  // 只有目前分頁、且視窗在前景時閃游標；同步記錄視窗是否在前景（供背景通知與 Dock 紅點使用）
   useEffect(() => {
     const update = () => {
       const focused = document.hasFocus();
+      setWindowFocused(focused);
       for (const [id, s] of sessions.current) s.setBlink(focused && id === activeId);
     };
     update();
@@ -864,6 +867,59 @@ export default function App() {
 
   const activeTab = tabs.find((t) => t.id === activeId);
   const labels = useMemo(() => tabLabels(tabs), [tabs]);
+  const prevStatuses = useRef<Record<string, ClaudeStatus>>({});
+  const notifiedAt = useRef<Record<string, number>>({});
+  const lastBadge = useRef<number>(-1);
+  const lastTitle = useRef<string>("");
+
+  // 背景視窗或背景分頁有 agent 等確認時更新 Dock 紅點與視窗標題；切回前景清掉系統提醒
+  useEffect(() => {
+    const pending = pendingAttentionCount(tabs, statuses, activeId, windowFocused);
+    const win = getCurrentWindow();
+    const title = windowTitle(pending);
+    if (title !== lastTitle.current) {
+      lastTitle.current = title;
+      void win.setTitle(title).catch(() => {});
+    }
+    if (isMac && pending !== lastBadge.current) {
+      lastBadge.current = pending;
+      void win.setBadgeCount(pending > 0 ? pending : undefined).catch(() => {});
+    }
+    if (windowFocused || pending === 0) {
+      void win.requestUserAttention(null).catch(() => {});
+    }
+  }, [tabs, statuses, activeId, windowFocused]);
+
+  // 視窗不在前景時，有分頁剛進入「等待確認」就跳一次溫和提醒（Dock 彈跳／工作列閃爍＋系統通知）
+  useEffect(() => {
+    const now = Date.now();
+    const openIds = new Set(tabs.map((tab) => tab.id));
+    for (const id of Object.keys(notifiedAt.current)) {
+      if (!openIds.has(id)) delete notifiedAt.current[id];
+    }
+    let requestedAttention = false;
+    for (const tab of tabs) {
+      const prev = prevStatuses.current[tab.id] ?? "off";
+      const next = statuses[tab.id] ?? "off";
+      if (!shouldNotifyTransition(prev, next, windowFocused, notifiedAt.current[tab.id], now)) {
+        continue;
+      }
+      notifiedAt.current[tab.id] = now;
+      if (!requestedAttention) {
+        requestedAttention = true;
+        void getCurrentWindow()
+          .requestUserAttention(UserAttentionType.Informational)
+          .catch(() => {});
+      }
+      const agent = runningAgents[tab.id] ?? (isAgentId(tab.agent) ? tab.agent : "claude");
+      const body = t("notify.needsInput", {
+        tab: labels[tab.id] ?? tab.path,
+        agent: AGENTS[agent].label,
+      });
+      void invoke("send_system_notification", { title: "Argus", body }).catch(() => {});
+    }
+    prevStatuses.current = { ...statuses };
+  }, [tabs, statuses, runningAgents, labels, windowFocused]);
   const activeStatus = activeId ? (statuses[activeId] ?? "off") : "off";
   const activeRunning = activeId ? (runningAgents[activeId] ?? "claude") : "claude";
   const activePreferred = preferredAgent(activeTab?.agent, installed);
