@@ -9,6 +9,7 @@ mod pasteboard;
 mod paths;
 mod project;
 mod pty;
+mod replies;
 mod sys;
 mod theme;
 mod updater;
@@ -221,6 +222,7 @@ pub fn run() {
             updater::relaunch_after_update,
             project::watch_project,
             project::unwatch_project,
+            replies::replies_list,
             confirm_quit,
             cancel_quit,
         ])

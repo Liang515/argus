@@ -55,9 +55,11 @@ const zh = {
   "side.editorFooter": "選過的會記住，⌘＋點擊檔案路徑也用它開",
   "side.notInstalled": "還沒安裝 {app}。點一下打開下載頁，裝好後切回 Argus 就能一鍵開啟專案",
   "side.gitChanges": "Git 變更",
+  "side.tabReplies": "回覆",
   "side.tabActivity": "活動",
   "side.tabChanges": "變更",
   "side.tabHandoff": "交接",
+  "reply.empty": "Claude 每次做完，對你說的話會留在這裡（最近 20 則，重開 Argus 也還在）。",
   "act.empty": "Claude 或 Antigravity 開始工作後，這裡會即時顯示計畫和每一步動作。",
   "act.plan": "計畫",
   "act.recent": "最近動作",
@@ -292,9 +294,12 @@ const en: Record<MessageKey, string> = {
   "side.notInstalled":
     "{app} isn't installed. Click to open its download page. Once it's installed, come back to Argus to open projects in it.",
   "side.gitChanges": "Git changes",
+  "side.tabReplies": "Replies",
   "side.tabActivity": "Activity",
   "side.tabChanges": "Changes",
   "side.tabHandoff": "Handoff",
+  "reply.empty":
+    "Each time Claude finishes, what it told you stays here (the last 20, kept after Argus restarts).",
   "act.empty":
     "Once Claude or Antigravity starts working, its plan and each step show up here as they happen.",
   "act.plan": "Plan",

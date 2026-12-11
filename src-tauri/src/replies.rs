@@ -1,0 +1,349 @@
+//! 側欄「回覆」：agent 每輪做完時對使用者說的話，存在 `~/.argus/replies/<專案>.jsonl`。
+//!
+//! 回覆可能很長（含程式碼區塊），不能像燈號一樣塞進 OSC 7777 寫到終端機，
+//! 所以由 Stop hook（`argus --hook-summary`／Windows `argus --hook`）直接存檔，
+//! 終端機只收到一個帶存檔 id 的 `stop` 摘要，前端再用 [`replies_list`] 讀檔。
+//! 每個專案只留最近 [`MAX_REPLIES`] 則，不會越積越多；只存在本機，檔案只有使用者自己能讀。
+
+use std::fs;
+use std::io::{self, Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+/// 每個專案保留幾則。
+pub const MAX_REPLIES: usize = 20;
+/// 一則回覆最多存多少位元組，超過就截斷。
+pub const MAX_REPLY_BYTES: usize = 64 * 1024;
+/// 沒有 `last_assistant_message` 時從對話紀錄找，只讀檔案最後這一段。
+const TRANSCRIPT_TAIL: u64 = 4 * 1024 * 1024;
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Reply {
+    pub id: String,
+    /// 存檔時間（Unix 毫秒）
+    pub at: u64,
+    pub agent: String,
+    /// agent 的對話 id（之後「送回原分頁」等功能用得到）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+    pub text: String,
+}
+
+pub fn default_dir() -> Option<PathBuf> {
+    dirs::home_dir().map(|h| h.join(".argus").join("replies"))
+}
+
+/// FNV-1a：檔名要在每次版本更新後都一樣，不能用 std 的 DefaultHasher。
+fn fnv1a(s: &str) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in s.bytes() {
+        hash ^= u64::from(b);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    hash
+}
+
+/// 同一個專案不管從哪個寫法來（`/tmp` 與 `/private/tmp`、結尾斜線、Windows 大小寫）都對到同一個檔案。
+fn project_key(project: &str) -> String {
+    let resolved = dunce::canonicalize(project)
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| project.to_string());
+    let trimmed = resolved.trim_end_matches(['/', '\\']);
+    let key = if trimmed.is_empty() { "/" } else { trimmed };
+    if cfg!(windows) {
+        key.replace('\\', "/").to_lowercase()
+    } else {
+        key.to_string()
+    }
+}
+
+fn file_for(dir: &Path, project: &str) -> PathBuf {
+    dir.join(format!("{:016x}.jsonl", fnv1a(&project_key(project))))
+}
+
+/// 截到 `max` 位元組以內（不切斷字元），有截就加「…」。
+fn clip_bytes(s: &str, max: usize) -> String {
+    if s.len() <= max {
+        return s.to_string();
+    }
+    let mut end = max.saturating_sub('…'.len_utf8());
+    while !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}…", &s[..end])
+}
+
+/// 對話紀錄（JSONL）最後一則有文字的 assistant 訊息。
+fn last_assistant_in_transcript(path: &Path) -> Option<String> {
+    let mut file = fs::File::open(path).ok()?;
+    let len = file.metadata().ok()?.len();
+    if len > TRANSCRIPT_TAIL {
+        file.seek(SeekFrom::Start(len - TRANSCRIPT_TAIL)).ok()?;
+    }
+    let mut buf = Vec::new();
+    file.read_to_end(&mut buf).ok()?;
+    let text = String::from_utf8_lossy(&buf);
+    text.lines().rev().find_map(|line| {
+        let v: Value = serde_json::from_str(line).ok()?;
+        if v.get("type").and_then(Value::as_str) != Some("assistant") {
+            return None;
+        }
+        let parts: Vec<&str> = v
+            .pointer("/message/content")?
+            .as_array()?
+            .iter()
+            .filter(|c| c.get("type").and_then(Value::as_str) == Some("text"))
+            .filter_map(|c| c.get("text").and_then(Value::as_str))
+            .collect();
+        let joined = parts.join("\n\n");
+        (!joined.trim().is_empty()).then_some(joined)
+    })
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+/// 從 Stop hook 的原始資料存一則回覆，回傳存檔 id；不是 Stop、沒有回覆內容或存不了就是 None。
+pub fn record_from_payload(dir: &Path, payload: &str) -> Option<String> {
+    let v: Value = serde_json::from_str(payload).ok()?;
+    // 目前只有 Claude Code 的 Stop 帶得到回覆（agy 用 camelCase 的 hookEventName）
+    if v.get("hook_event_name").and_then(Value::as_str) != Some("Stop") {
+        return None;
+    }
+    let cwd = v.get("cwd").and_then(Value::as_str)?;
+    let text = v
+        .get("last_assistant_message")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .filter(|t| !t.trim().is_empty())
+        .or_else(|| {
+            let transcript = v.get("transcript_path").and_then(Value::as_str)?;
+            last_assistant_in_transcript(Path::new(transcript))
+        })?;
+    let at = now_ms();
+    let reply = Reply {
+        id: format!("{at:x}"),
+        at,
+        agent: "claude".into(),
+        session: v
+            .get("session_id")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        text: clip_bytes(text.trim(), MAX_REPLY_BYTES),
+    };
+    append(dir, cwd, &reply).ok()?;
+    Some(reply.id)
+}
+
+fn read_all(file: &Path) -> Vec<Reply> {
+    fs::read_to_string(file)
+        .map(|s| {
+            s.lines()
+                .filter_map(|l| serde_json::from_str(l).ok())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// 加到檔尾，只留最後 [`MAX_REPLIES`] 則。先寫暫存檔再改名，前端不會讀到寫一半的檔案。
+fn append(dir: &Path, project: &str, reply: &Reply) -> io::Result<()> {
+    create_private_dir(dir)?;
+    let file = file_for(dir, project);
+    let mut all = read_all(&file);
+    all.push(reply.clone());
+    let skip = all.len().saturating_sub(MAX_REPLIES);
+    let mut out = String::new();
+    for r in &all[skip..] {
+        out.push_str(&serde_json::to_string(r).map_err(io::Error::other)?);
+        out.push('\n');
+    }
+    let tmp = file.with_extension(format!("tmp{}", std::process::id()));
+    write_private(&tmp, &out)?;
+    fs::rename(&tmp, &file)
+}
+
+#[cfg(unix)]
+fn create_private_dir(dir: &Path) -> io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)
+}
+
+#[cfg(not(unix))]
+fn create_private_dir(dir: &Path) -> io::Result<()> {
+    fs::create_dir_all(dir)
+}
+
+#[cfg(unix)]
+fn write_private(path: &Path, content: &str) -> io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut f = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(path)?;
+    f.write_all(content.as_bytes())
+}
+
+#[cfg(not(unix))]
+fn write_private(path: &Path, content: &str) -> io::Result<()> {
+    fs::write(path, content)
+}
+
+/// 某個專案的回覆，新的在前。
+pub fn list(dir: &Path, project: &str) -> Vec<Reply> {
+    let mut all = read_all(&file_for(dir, project));
+    all.reverse();
+    all
+}
+
+#[tauri::command]
+pub fn replies_list(path: String) -> Vec<Reply> {
+    default_dir()
+        .map(|dir| list(&dir, &path))
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn stop(cwd: &Path, message: Value) -> String {
+        json!({
+            "hook_event_name": "Stop",
+            "cwd": cwd,
+            "session_id": "s1",
+            "last_assistant_message": message,
+        })
+        .to_string()
+    }
+
+    #[test]
+    fn stores_the_reply_and_lists_newest_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = tempfile::tempdir().unwrap();
+        let store = dir.path().join("replies");
+        let a = record_from_payload(&store, &stop(project.path(), json!("第一則"))).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        let b = record_from_payload(&store, &stop(project.path(), json!("第二則"))).unwrap();
+        let listed = list(&store, &project.path().to_string_lossy());
+        assert_eq!(
+            listed.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
+            [b.as_str(), a.as_str()]
+        );
+        assert_eq!(listed[0].text, "第二則");
+        assert_eq!(listed[0].agent, "claude");
+        assert_eq!(listed[0].session.as_deref(), Some("s1"));
+    }
+
+    #[test]
+    fn same_project_with_trailing_slash_shares_a_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = tempfile::tempdir().unwrap();
+        record_from_payload(dir.path(), &stop(project.path(), json!("hi"))).unwrap();
+        let with_slash = format!("{}/", project.path().to_string_lossy());
+        assert_eq!(list(dir.path(), &with_slash).len(), 1);
+        let other = tempfile::tempdir().unwrap();
+        assert!(list(dir.path(), &other.path().to_string_lossy()).is_empty());
+    }
+
+    #[test]
+    fn keeps_only_the_latest_replies() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = tempfile::tempdir().unwrap();
+        for i in 0..MAX_REPLIES + 5 {
+            record_from_payload(dir.path(), &stop(project.path(), json!(format!("#{i}")))).unwrap();
+        }
+        let listed = list(dir.path(), &project.path().to_string_lossy());
+        assert_eq!(listed.len(), MAX_REPLIES);
+        assert_eq!(listed[0].text, format!("#{}", MAX_REPLIES + 4));
+    }
+
+    #[test]
+    fn clips_long_replies_without_splitting_characters() {
+        let long = "字".repeat(MAX_REPLY_BYTES);
+        let clipped = clip_bytes(&long, MAX_REPLY_BYTES);
+        assert!(clipped.len() <= MAX_REPLY_BYTES);
+        assert!(clipped.ends_with('…'));
+    }
+
+    #[test]
+    fn falls_back_to_the_transcript() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = tempfile::tempdir().unwrap();
+        let transcript = dir.path().join("t.jsonl");
+        let lines = [
+            json!({"type": "assistant", "message": {"content": [{"type": "text", "text": "舊的"}]}}),
+            json!({"type": "user", "message": {"content": "問題"}}),
+            json!({"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "name": "Bash"},
+                {"type": "text", "text": "新的回覆"}
+            ]}}),
+            json!({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Read"}]}}),
+        ];
+        fs::write(
+            &transcript,
+            lines
+                .iter()
+                .map(Value::to_string)
+                .collect::<Vec<_>>()
+                .join("\n"),
+        )
+        .unwrap();
+        let payload = json!({
+            "hook_event_name": "Stop",
+            "cwd": project.path(),
+            "transcript_path": transcript,
+        })
+        .to_string();
+        let store = dir.path().join("replies");
+        record_from_payload(&store, &payload).unwrap();
+        assert_eq!(
+            list(&store, &project.path().to_string_lossy())[0].text,
+            "新的回覆"
+        );
+    }
+
+    #[test]
+    fn ignores_other_events_and_empty_replies() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = tempfile::tempdir().unwrap();
+        assert!(record_from_payload(dir.path(), &stop(project.path(), json!("  "))).is_none());
+        let prompt = json!({"hook_event_name": "UserPromptSubmit", "cwd": project.path(), "last_assistant_message": "x"});
+        assert!(record_from_payload(dir.path(), &prompt.to_string()).is_none());
+        let agy = json!({"hookEventName": "Stop", "cwd": project.path()});
+        assert!(record_from_payload(dir.path(), &agy.to_string()).is_none());
+        assert!(record_from_payload(dir.path(), "not json").is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_the_user_can_read_the_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let project = tempfile::tempdir().unwrap();
+        let store = dir.path().join("replies");
+        record_from_payload(&store, &stop(project.path(), json!("secret"))).unwrap();
+        let file = file_for(&store, &project.path().to_string_lossy());
+        assert_eq!(
+            fs::metadata(file).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert_eq!(
+            fs::metadata(&store).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+    }
+}
