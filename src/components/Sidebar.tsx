@@ -10,48 +10,29 @@ import {
   FolderOpen,
   NotebookPen,
   PanelRightClose,
-  RefreshCw,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ActivityState } from "../lib/activity";
 import { keys, lang, type MessageKey, t, translateError } from "../lib/i18n";
 import {
-  changeBadge,
   EDITOR_DOWNLOAD,
   type EditorInfo,
   type GitChange,
   needsHandoffProtocol,
   openIn,
   type ProjectDoc,
-  splitPath,
 } from "../lib/project";
 import type { Reply } from "../lib/replies";
 import type { ReviewMode, ReviewTarget } from "../lib/review";
 import type { ClaudeStatus } from "../lib/status";
 import type { Tab } from "../lib/tabs";
 import { ActivityPanel } from "./ActivityPanel";
+import { ChangesPanel } from "./ChangesPanel";
 import { MarkdownView } from "./MarkdownView";
 import { ReplyPanel } from "./ReplyPanel";
 
 const GIT_POLL_MS = 5000;
 const DEBOUNCE_MS = 300;
-
-const TONE_CLASS = {
-  added: "text-[#9ece6a]",
-  modified: "text-[#e5c07b]",
-  deleted: "text-[#f07178]",
-  renamed: "text-[#61afef]",
-  conflict: "text-[#f07178] font-bold",
-} as const;
-
-/** 淺色背景用的較深色，亮黃、亮綠在白底上看不清楚。 */
-const TONE_CLASS_LIGHT: Record<keyof typeof TONE_CLASS, string> = {
-  added: "text-[#2e7d32]",
-  modified: "text-[#9a6700]",
-  deleted: "text-[#c62828]",
-  renamed: "text-[#1565c0]",
-  conflict: "text-[#c62828] font-bold",
-};
 
 type View = "replies" | "activity" | "changes" | "handoff";
 
@@ -94,7 +75,6 @@ export function Sidebar({
   light,
   onCollapse,
 }: Props) {
-  const tones = light ? TONE_CLASS_LIGHT : TONE_CLASS;
   const [view, setView] = useState<View>("replies");
   const { id, path } = tab;
   // undefined：載入中；null：不是 git repo
@@ -216,50 +196,13 @@ export function Sidebar({
       {view === "activity" && <ActivityPanel activity={activity} />}
 
       {view === "changes" && (
-        <section className="flex min-h-0 flex-1 flex-col">
-          <header className="flex items-center justify-between px-3 py-2 text-[11px] font-semibold tracking-wide text-deck-muted uppercase">
-            <span>
-              {t("side.gitChanges")}
-              {changes ? ` · ${changes.length}` : ""}
-            </span>
-            <button
-              type="button"
-              aria-label={t("side.refreshGit")}
-              onClick={() => void refreshGit()}
-              className="rounded p-1 hover:bg-deck-hover hover:text-deck-text"
-            >
-              <RefreshCw size={12} className={refreshing ? "animate-spin" : ""} />
-            </button>
-          </header>
-          <ul className="min-h-0 overflow-y-auto px-1.5 pb-2">
-            {changes === undefined && (
-              <li className="px-1.5 text-deck-muted">{t("side.loading")}</li>
-            )}
-            {changes === null && <li className="px-1.5 text-deck-muted">{t("side.notRepo")}</li>}
-            {changes?.length === 0 && (
-              <li className="px-1.5 text-deck-muted">{t("side.noChanges")}</li>
-            )}
-            {changes?.map((c) => {
-              const badge = changeBadge(c.code);
-              const { dir, name } = splitPath(c.path);
-              return (
-                <li
-                  key={`${c.code}${c.path}`}
-                  title={c.path}
-                  className="flex items-center gap-2 rounded px-1.5 py-0.5 hover:bg-deck-hover"
-                >
-                  <span className={`w-3 shrink-0 text-center font-mono ${tones[badge.tone]}`}>
-                    {badge.label}
-                  </span>
-                  <span className="truncate">
-                    <span className="text-deck-text">{name}</span>
-                    {dir && <span className="ml-1.5 text-deck-muted">{dir}</span>}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
+        <ChangesPanel
+          path={path}
+          changes={changes}
+          refreshing={refreshing}
+          light={light}
+          onRefresh={() => void refreshGit()}
+        />
       )}
 
       {view === "handoff" && (

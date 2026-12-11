@@ -2,7 +2,8 @@
 
 use std::collections::HashMap;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::io::Read;
+use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
 
@@ -14,12 +15,34 @@ use tauri::{AppHandle, Emitter, State};
 const DOC_NAMES: [&str; 2] = ["HANDOFF.md", "CLAUDE.md"];
 const MAX_DOC_BYTES: u64 = 512 * 1024;
 const MAX_CHANGES: usize = 500;
+/// 側欄行內 diff 預覽上限（避免 lockfile 等超大檔拖慢介面）。
+const MAX_DIFF_BYTES: usize = 64 * 1024;
+const MAX_DIFF_LINES: usize = 400;
 
 #[derive(Serialize, Debug, PartialEq)]
 pub struct GitChange {
     /// porcelain 的兩碼狀態，例如 " M"、"A "、"??"。
     pub code: String,
     pub path: String,
+    /// 相對於 HEAD 的新增行數（二進位檔與未追蹤檔為 None）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub added: Option<u32>,
+    /// 相對於 HEAD 的刪除行數（二進位檔與未追蹤檔為 None）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deleted: Option<u32>,
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct GitFileDiff {
+    /// 去掉冗長 git 檔頭後的 unified diff（從第一個 `@@` 開始）
+    pub content: String,
+    /// 超過上限時截斷，提醒使用者用編輯器看全文
+    pub truncated: bool,
+    /// 二進位檔（圖片、壓縮檔…）不顯示文字 diff
+    pub binary: bool,
+    /// 檔案在硬碟上的完整路徑（供前端一鍵用編輯器打開；已刪除檔案為 None）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub abs_path: Option<String>,
 }
 
 /// 解析 `git status --porcelain=v1 -z`；改名的項目後面多一段舊路徑，略過。
@@ -37,9 +60,57 @@ pub fn parse_porcelain(output: &str) -> Vec<GitChange> {
         changes.push(GitChange {
             code: code.to_string(),
             path: entry[3..].to_string(),
+            added: None,
+            deleted: None,
         });
     }
     changes
+}
+
+/// 解析 `git diff --numstat -z`：回傳 `路徑 -> (新增行數, 刪除行數)`；二進位檔略過。
+pub fn parse_numstat(output: &str) -> HashMap<String, (u32, u32)> {
+    let mut stats = HashMap::new();
+    let mut entries = output.split('\0');
+    while let Some(entry) = entries.next() {
+        if entry.is_empty() {
+            continue;
+        }
+        let mut parts = entry.splitn(3, '\t');
+        let (Some(add), Some(del), Some(rest)) = (parts.next(), parts.next(), parts.next()) else {
+            continue;
+        };
+        // 改名或複製時第三欄為空，後面接著舊路徑與新路徑兩個 NUL 欄位
+        let path = if rest.is_empty() {
+            let _old = entries.next();
+            let Some(new_path) = entries.next() else {
+                break;
+            };
+            new_path
+        } else {
+            rest
+        };
+        if let (Ok(a), Ok(d)) = (add.parse::<u32>(), del.parse::<u32>()) {
+            stats.insert(path.to_string(), (a, d));
+        }
+    }
+    stats
+}
+
+fn git_numstat(dir: &str) -> HashMap<String, (u32, u32)> {
+    let run = |args: &[&str]| {
+        crate::sys::command("git")
+            .args(args)
+            .current_dir(dir)
+            .env("GIT_OPTIONAL_LOCKS", "0")
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+    };
+    // 一般 repo 比對 HEAD（同時含已暫存與未暫存）；還沒有第一次 commit 時退回 --cached
+    let out = run(&["diff", "--numstat", "-z", "HEAD"])
+        .or_else(|| run(&["diff", "--numstat", "-z", "--cached"]));
+    out.map(|o| parse_numstat(&String::from_utf8_lossy(&o.stdout)))
+        .unwrap_or_default()
 }
 
 /// 不是 git repo 時回傳 None。
@@ -57,7 +128,193 @@ pub async fn git_status(path: String) -> Result<Option<Vec<GitChange>>, String> 
     }
     let mut changes = parse_porcelain(&String::from_utf8_lossy(&output.stdout));
     changes.truncate(MAX_CHANGES);
+    if !changes.is_empty() {
+        let stats = git_numstat(&path);
+        for c in &mut changes {
+            if let Some(&(a, d)) = stats.get(&c.path) {
+                c.added = Some(a);
+                c.deleted = Some(d);
+            }
+        }
+    }
     Ok(Some(changes))
+}
+
+fn is_safe_rel_path(file: &str) -> bool {
+    if file.is_empty() || file.contains('\0') {
+        return false;
+    }
+    let p = Path::new(file);
+    !p.is_absolute()
+        && p.components().all(|c| {
+            !matches!(
+                c,
+                Component::ParentDir | Component::RootDir | Component::Prefix(_)
+            )
+        })
+}
+
+/// 去掉 `diff --git` 等冗長檔頭，只留從第一個 `@@` 開始的差異內容，並套用行數與位元組上限。
+pub fn format_unified_diff(raw: &str, max_lines: usize, max_bytes: usize) -> (String, bool, bool) {
+    let mut body_start = None;
+    let mut offset = 0;
+    for line in raw.split_inclusive('\n') {
+        if line.starts_with("@@") {
+            body_start = Some(offset);
+            break;
+        }
+        if line.starts_with("Binary files ") || line.starts_with("GIT binary patch") {
+            return (String::new(), false, true);
+        }
+        offset += line.len();
+    }
+    let Some(start) = body_start else {
+        return (String::new(), false, false);
+    };
+    clip_diff_lines(&raw[start..], max_lines, max_bytes)
+}
+
+fn clip_diff_lines(text: &str, max_lines: usize, max_bytes: usize) -> (String, bool, bool) {
+    let mut out = String::new();
+    let mut truncated = false;
+    for (lines, line) in text.lines().enumerate() {
+        if lines >= max_lines || out.len() + line.len() + 1 > max_bytes {
+            truncated = true;
+            break;
+        }
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str(line);
+    }
+    (out, truncated, false)
+}
+
+fn diff_untracked_file(root: &Path, file: &str) -> Result<GitFileDiff, String> {
+    let candidate = root.join(file);
+    let canonical_root = crate::sys::canonicalize(root).map_err(|_| "file_missing".to_string())?;
+    let canonical = crate::sys::canonicalize(&candidate).map_err(|_| "file_missing".to_string())?;
+    if !canonical.starts_with(&canonical_root) {
+        return Err("file_missing".into());
+    }
+    let meta = fs::metadata(&canonical).map_err(|_| "file_missing".to_string())?;
+    if !meta.is_file() {
+        return Ok(GitFileDiff {
+            content: String::new(),
+            truncated: false,
+            binary: false,
+            abs_path: None,
+        });
+    }
+    let abs_path = Some(canonical.to_string_lossy().into_owned());
+    let mut f = fs::File::open(&canonical).map_err(|e| format!("open_failed: {e}"))?;
+    let mut buf = Vec::new();
+    f.by_ref()
+        .take(MAX_DIFF_BYTES as u64 + 1)
+        .read_to_end(&mut buf)
+        .map_err(|e| format!("open_failed: {e}"))?;
+    let hit_byte_limit = buf.len() > MAX_DIFF_BYTES;
+    if hit_byte_limit {
+        buf.truncate(MAX_DIFF_BYTES);
+    }
+    if buf.iter().take(8192).any(|&b| b == 0) {
+        return Ok(GitFileDiff {
+            content: String::new(),
+            truncated: false,
+            binary: true,
+            abs_path,
+        });
+    }
+    let text = String::from_utf8_lossy(&buf);
+    let mut lines: Vec<&str> = text.lines().collect();
+    let hit_line_limit = lines.len() > MAX_DIFF_LINES;
+    if hit_line_limit {
+        lines.truncate(MAX_DIFF_LINES);
+    }
+    if lines.is_empty() {
+        return Ok(GitFileDiff {
+            content: String::new(),
+            truncated: false,
+            binary: false,
+            abs_path,
+        });
+    }
+    let mut content = format!("@@ -0,0 +1,{} @@", lines.len());
+    for line in lines {
+        content.push('\n');
+        content.push('+');
+        content.push_str(line);
+    }
+    Ok(GitFileDiff {
+        content,
+        truncated: hit_byte_limit || hit_line_limit,
+        binary: false,
+        abs_path,
+    })
+}
+
+/// 取得單一檔案的精簡 unified diff（供側欄「變更」點擊展開預覽）。
+#[tauri::command]
+pub async fn git_diff_file(
+    path: String,
+    file: String,
+    untracked: bool,
+) -> Result<GitFileDiff, String> {
+    if !is_safe_rel_path(&file) {
+        return Err("file_missing".into());
+    }
+    let root = PathBuf::from(
+        git(Path::new(&path), &["rev-parse", "--show-toplevel"])
+            .map_err(|_| "not_git".to_string())?,
+    );
+    if untracked {
+        return diff_untracked_file(&root, &file);
+    }
+    let abs_path = root
+        .join(&file)
+        .is_file()
+        .then(|| root.join(&file).to_string_lossy().into_owned());
+    let run = |args: &[&str]| {
+        crate::sys::command("git")
+            .args(args)
+            .current_dir(&root)
+            .env("GIT_OPTIONAL_LOCKS", "0")
+            .output()
+            .map_err(|e| format!("git_failed: {e}"))
+    };
+    let head = run(&[
+        "-c",
+        "core.quotepath=false",
+        "diff",
+        "-U3",
+        "--no-color",
+        "HEAD",
+        "--",
+        &file,
+    ])?;
+    let raw = if head.status.success() {
+        String::from_utf8_lossy(&head.stdout).into_owned()
+    } else {
+        // 還沒有 commit（unborn HEAD）時看暫存區差異
+        let cached = run(&[
+            "-c",
+            "core.quotepath=false",
+            "diff",
+            "-U3",
+            "--no-color",
+            "--cached",
+            "--",
+            &file,
+        ])?;
+        String::from_utf8_lossy(&cached.stdout).into_owned()
+    };
+    let (content, truncated, binary) = format_unified_diff(&raw, MAX_DIFF_LINES, MAX_DIFF_BYTES);
+    Ok(GitFileDiff {
+        content,
+        truncated,
+        binary,
+        abs_path,
+    })
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -589,8 +846,106 @@ mod tests {
             changes,
             vec![GitChange {
                 code: "??".into(),
-                path: "a.txt".into()
+                path: "a.txt".into(),
+                added: None,
+                deleted: None,
             }]
+        );
+    }
+
+    #[test]
+    fn parses_numstat_including_renames_and_binaries() {
+        let raw = "12\t3\tsrc/main.rs\0-\t-\timg.png\x004\t1\t\0old name.ts\0new name.ts\0-\t-\t\0a.bin\0b.bin\0";
+        let stats = parse_numstat(raw);
+        assert_eq!(stats.get("src/main.rs"), Some(&(12, 3)));
+        assert_eq!(stats.get("new name.ts"), Some(&(4, 1)));
+        assert_eq!(stats.get("img.png"), None);
+        assert_eq!(stats.get("b.bin"), None);
+    }
+
+    #[test]
+    fn formats_unified_diff_and_detects_binary() {
+        let raw = "diff --git a/a.rs b/a.rs\nindex 1..2 100644\n--- a/a.rs\n+++ b/a.rs\n@@ -1,2 +1,2 @@\n-old\n+new\n ctx\n";
+        let (content, truncated, binary) = format_unified_diff(raw, 50, 4096);
+        assert_eq!(content, "@@ -1,2 +1,2 @@\n-old\n+new\n ctx");
+        assert!(!truncated);
+        assert!(!binary);
+
+        let (_, truncated2, _) = format_unified_diff(raw, 2, 4096);
+        assert!(truncated2);
+
+        let bin = "diff --git a/x.png b/x.png\nBinary files a/x.png and b/x.png differ\n";
+        assert_eq!(
+            format_unified_diff(bin, 50, 4096),
+            (String::new(), false, true)
+        );
+    }
+
+    #[test]
+    fn git_diff_file_covers_tracked_untracked_binary_and_rejects_traversal() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path();
+        let run = |args: &[&str]| {
+            assert!(
+                Command::new("git")
+                    .args([
+                        "-c",
+                        "user.name=t",
+                        "-c",
+                        "user.email=t@t",
+                        "-c",
+                        "commit.gpgsign=false",
+                    ])
+                    .args(args)
+                    .current_dir(repo)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+        };
+        run(&["init", "-q"]);
+        fs::write(repo.join("a.txt"), "one\ntwo\n").unwrap();
+        run(&["add", "."]);
+        run(&["commit", "-q", "-m", "init"]);
+
+        // 修改已追蹤檔案：git_status 帶增刪行數，git_diff_file 回傳 diff
+        fs::write(repo.join("a.txt"), "one\nTWO\nthree\n").unwrap();
+        let path = repo.to_string_lossy().into_owned();
+        let changes = tauri::async_runtime::block_on(git_status(path.clone()))
+            .unwrap()
+            .unwrap();
+        assert_eq!(changes[0].added, Some(2));
+        assert_eq!(changes[0].deleted, Some(1));
+
+        let diff =
+            tauri::async_runtime::block_on(git_diff_file(path.clone(), "a.txt".into(), false))
+                .unwrap();
+        assert!(!diff.binary);
+        assert!(!diff.truncated);
+        assert!(
+            diff.content.contains("-two\n+TWO\n+three"),
+            "{}",
+            diff.content
+        );
+        assert!(diff.abs_path.is_some());
+
+        // 未追蹤文字檔與二進位檔
+        fs::write(repo.join("new.txt"), "hello\nworld\n").unwrap();
+        let untracked =
+            tauri::async_runtime::block_on(git_diff_file(path.clone(), "new.txt".into(), true))
+                .unwrap();
+        assert_eq!(untracked.content, "@@ -0,0 +1,2 @@\n+hello\n+world");
+        assert!(!untracked.binary);
+
+        fs::write(repo.join("raw.bin"), b"\x89PNG\0\0\0").unwrap();
+        let bin =
+            tauri::async_runtime::block_on(git_diff_file(path.clone(), "raw.bin".into(), true))
+                .unwrap();
+        assert!(bin.binary);
+
+        // 路徑遍歷必須拒絕
+        assert!(
+            tauri::async_runtime::block_on(git_diff_file(path, "../secret".into(), true)).is_err()
         );
     }
 
