@@ -1,12 +1,17 @@
 import { invoke } from "@tauri-apps/api/core";
+import { ChevronDown, CornerUpLeft, SendHorizontal } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AGENTS, type AgentId } from "../lib/agents";
-import { t } from "../lib/i18n";
+import { t, translateError } from "../lib/i18n";
 import { relativeTime } from "../lib/recap";
 import { nextOpenReply, type Reply, replyExcerpt } from "../lib/replies";
+import type { ReviewMode, ReviewTarget } from "../lib/review";
 import { MarkdownView } from "./MarkdownView";
+import { StatusDot } from "./TabBar";
 
 const TIME_TICK_MS = 60 * 1000;
+const MENU_WIDTH = 240;
+const MENU_FLIP_HEIGHT = 220;
 
 function agentLabel(agent: string): string {
   return AGENTS[agent as AgentId]?.label ?? agent;
@@ -17,11 +22,16 @@ export function ReplyPanel({
   path,
   signal,
   light,
+  reviewTargets,
+  onSendReview,
 }: {
   path: string;
   /** 有新回覆時會變，重新讀檔 */
   signal: number;
   light: boolean;
+  /** 可送去審查的其他分頁（已排序，原分頁與同專案在前） */
+  reviewTargets: ReviewTarget[];
+  onSendReview: (reply: Reply, targetId: string, mode: ReviewMode) => Promise<void>;
 }) {
   // undefined：載入中
   const [replies, setReplies] = useState<Reply[] | undefined>(undefined);
@@ -95,6 +105,9 @@ export function ReplyPanel({
             </button>
             {expanded && (
               <div className="min-w-0 border-t border-deck-border/60 px-2.5 py-2 select-text">
+                <div className="mb-2 flex items-center justify-between gap-2 select-none">
+                  <ReviewMenuButton reply={r} targets={reviewTargets} onSend={onSendReview} />
+                </div>
                 <MarkdownView content={r.text} light={light} />
               </div>
             )}
@@ -102,5 +115,193 @@ export function ReplyPanel({
         );
       })}
     </ul>
+  );
+}
+
+/** 頁內浮層選單（不用 modal，不擋輸入）：把回覆寫進暫存檔並填進目標分頁輸入框。 */
+function ReviewMenuButton({
+  reply,
+  targets,
+  onSend,
+}: {
+  reply: Reply;
+  targets: ReviewTarget[];
+  onSend: (reply: Reply, targetId: string, mode: ReviewMode) => Promise<void>;
+}) {
+  const [menuPos, setMenuPos] = useState<{ top?: number; bottom?: number; left: number } | null>(
+    null,
+  );
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const open = menuPos !== null;
+
+  useEffect(() => {
+    if (!open) return;
+    const close = () => setMenuPos(null);
+    const onMouseDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (!buttonRef.current?.contains(target) && !menuRef.current?.contains(target)) {
+        close();
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") close();
+    };
+    const onScroll = (e: Event) => {
+      if (!menuRef.current?.contains(e.target as Node)) close();
+    };
+    window.addEventListener("mousedown", onMouseDown);
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("resize", close);
+    window.addEventListener("scroll", onScroll, true);
+    return () => {
+      window.removeEventListener("mousedown", onMouseDown);
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("resize", close);
+      window.removeEventListener("scroll", onScroll, true);
+    };
+  }, [open]);
+
+  const toggle = () => {
+    setError(null);
+    if (open) {
+      setMenuPos(null);
+      return;
+    }
+    const rect = buttonRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - MENU_WIDTH - 8));
+    if (window.innerHeight - rect.bottom < MENU_FLIP_HEIGHT && rect.top > MENU_FLIP_HEIGHT) {
+      setMenuPos({ bottom: window.innerHeight - rect.top + 4, left });
+    } else {
+      setMenuPos({ top: rect.bottom + 4, left });
+    }
+  };
+
+  const pick = async (target: ReviewTarget) => {
+    setMenuPos(null);
+    setError(null);
+    setSending(true);
+    try {
+      await onSend(reply, target.tab.id, target.isOrigin ? "feedback" : "review");
+    } catch (err) {
+      setError(t("reply.reviewFailed", { err: translateError(err) }));
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const origin = targets[0]?.isOrigin ? targets[0] : null;
+  const rest = origin ? targets.slice(1) : targets;
+  const sameProject = rest.filter((item) => item.sameProject);
+  const otherProjects = rest.filter((item) => !item.sameProject);
+  const showGroupLabels =
+    (sameProject.length > 0 && otherProjects.length > 0) || (origin !== null && rest.length > 0);
+
+  return (
+    <div className="min-w-0">
+      <button
+        ref={buttonRef}
+        type="button"
+        disabled={sending}
+        aria-expanded={open}
+        title={t("reply.reviewTitle")}
+        onClick={toggle}
+        className="flex items-center gap-1 rounded-md border border-deck-border/80 bg-deck-bg px-2 py-1 text-[11.5px] text-deck-muted hover:bg-deck-hover hover:text-deck-text disabled:opacity-50"
+      >
+        <SendHorizontal size={12} className="shrink-0" />
+        <span>{t("reply.review")}</span>
+        <ChevronDown size={11} className="shrink-0" />
+      </button>
+      {error && <p className="mt-1 text-[11px] text-status-alert">{error}</p>}
+      {menuPos && (
+        <div
+          ref={menuRef}
+          role="menu"
+          style={{
+            top: menuPos.top,
+            bottom: menuPos.bottom,
+            left: menuPos.left,
+            width: MENU_WIDTH,
+          }}
+          className="fixed z-40 max-h-[60vh] overflow-y-auto rounded-lg border border-deck-border bg-deck-panel p-1 shadow-xl"
+        >
+          {targets.length === 0 ? (
+            <p className="px-2.5 py-2 text-[11.5px] text-deck-muted">{t("reply.reviewNoTabs")}</p>
+          ) : (
+            <>
+              {origin && (
+                <>
+                  <p className="flex items-center gap-1 px-2.5 pt-1 pb-0.5 text-[11px] font-medium text-deck-accent">
+                    <CornerUpLeft size={11} />
+                    {t("reply.reviewReturn")}
+                  </p>
+                  <ReviewTargetItem target={origin} onPick={pick} />
+                  {rest.length > 0 && <div className="my-1 border-t border-deck-border/70" />}
+                </>
+              )}
+              {sameProject.length > 0 && (
+                <>
+                  {showGroupLabels && (
+                    <p className="px-2.5 pt-1 pb-0.5 text-[11px] text-deck-muted">
+                      {t("reply.reviewSameProject")}
+                    </p>
+                  )}
+                  {sameProject.map((item) => (
+                    <ReviewTargetItem key={item.tab.id} target={item} onPick={pick} />
+                  ))}
+                </>
+              )}
+              {otherProjects.length > 0 && (
+                <>
+                  {showGroupLabels && (
+                    <p className="px-2.5 pt-1 pb-0.5 text-[11px] text-deck-muted">
+                      {t("reply.reviewOtherProjects")}
+                    </p>
+                  )}
+                  {otherProjects.map((item) => (
+                    <ReviewTargetItem key={item.tab.id} target={item} onPick={pick} />
+                  ))}
+                </>
+              )}
+              <p className="mt-1 border-t border-deck-border/60 px-2.5 pt-1.5 pb-1 text-[11px] text-deck-muted">
+                {t("reply.reviewFooter")}
+              </p>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ReviewTargetItem({
+  target,
+  onPick,
+}: {
+  target: ReviewTarget;
+  onPick: (target: ReviewTarget) => Promise<void>;
+}) {
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      disabled={target.disabled}
+      title={target.tab.path}
+      onClick={() => void onPick(target)}
+      className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[12px] text-deck-text hover:bg-deck-hover disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent"
+    >
+      {target.disabled ? (
+        <span className="h-2 w-2 shrink-0 rounded-full border border-deck-muted/60" />
+      ) : (
+        <StatusDot status={target.status} agent={target.agent} active={false} />
+      )}
+      <span className="min-w-0 flex-1 truncate">{target.label}</span>
+      <span className="shrink-0 text-[11px] text-deck-muted">
+        {target.disabled ? t("reply.reviewOffline") : agentLabel(target.agent)}
+      </span>
+    </button>
   );
 }

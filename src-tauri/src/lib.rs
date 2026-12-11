@@ -223,6 +223,7 @@ pub fn run() {
             project::watch_project,
             project::unwatch_project,
             replies::replies_list,
+            replies::reply_write_temp,
             confirm_quit,
             cancel_quit,
         ])

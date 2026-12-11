@@ -25,6 +25,8 @@ import {
   type ProjectDoc,
   splitPath,
 } from "../lib/project";
+import type { Reply } from "../lib/replies";
+import type { ReviewMode, ReviewTarget } from "../lib/review";
 import type { ClaudeStatus } from "../lib/status";
 import type { Tab } from "../lib/tabs";
 import { ActivityPanel } from "./ActivityPanel";
@@ -66,6 +68,9 @@ interface Props {
   activity: ActivityState;
   /** 這個專案有新回覆時會變（讓「回覆」重新讀檔） */
   replySignal: number;
+  /** 可送去審查的其他分頁（分頁互審） */
+  reviewTargets: ReviewTarget[];
+  onSendReview: (reply: Reply, targetId: string, mode: ReviewMode) => Promise<void>;
   /** 背景是淺色（「跟隨終端機」用了白底配色） */
   light: boolean;
   /** 有安裝的編輯器（null：還沒偵測完） */
@@ -84,6 +89,8 @@ export function Sidebar({
   onPickEditor,
   activity,
   replySignal,
+  reviewTargets,
+  onSendReview,
   light,
   onCollapse,
 }: Props) {
@@ -197,7 +204,15 @@ export function Sidebar({
         ))}
       </div>
 
-      {view === "replies" && <ReplyPanel path={path} signal={replySignal} light={light} />}
+      {view === "replies" && (
+        <ReplyPanel
+          path={path}
+          signal={replySignal}
+          light={light}
+          reviewTargets={reviewTargets}
+          onSendReview={onSendReview}
+        />
+      )}
       {view === "activity" && <ActivityPanel activity={activity} />}
 
       {view === "changes" && (

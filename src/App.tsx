@@ -38,6 +38,8 @@ import {
   savePreferredEditor,
 } from "./lib/project";
 import { mergeRecaps, noteActivity, noteStatus, type ProjectRecap, parseRecaps } from "./lib/recap";
+import type { Reply } from "./lib/replies";
+import { pruneReviewOrigins, type ReviewMode, rankReviewTargets, reviewPrompt } from "./lib/review";
 import { resizeSidebar, type SidebarState, sidebarVisible, toggleSidebar } from "./lib/sidebar";
 import type { ClaudeStatus } from "./lib/status";
 import {
@@ -151,6 +153,8 @@ export default function App() {
   const [activities, setActivities] = useState<Record<string, ActivityState>>({});
   // 每個專案（路徑）收到新回覆的次數，側欄「回覆」據此重新讀檔
   const [replySignals, setReplySignals] = useState<Record<string, number>>({});
+  // 分頁互審：記住每個審查者分頁是從哪個原分頁送來的（審查完可一鍵送回原分頁）
+  const [reviewOrigins, setReviewOrigins] = useState<Record<string, string>>({});
   // 撞檔警示：每次重算都用當下時間；clock 只是讓警示在沒有新動作時也能到時熄掉
   const [clock, setClock] = useState(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: clock 只用來觸發重算
@@ -640,6 +644,7 @@ export default function App() {
     setStatuses(({ [id]: _closed, ...rest }) => rest);
     setActivities(({ [id]: _gone, ...rest }) => rest);
     setHandoffs(({ [id]: _gone, ...rest }) => rest);
+    setReviewOrigins((prev) => pruneReviewOrigins(prev, id));
     setActiveId(activeAfterClose(current, id, active));
   }, []);
 
@@ -863,6 +868,35 @@ export default function App() {
   const activeRunning = activeId ? (runningAgents[activeId] ?? "claude") : "claude";
   const activePreferred = preferredAgent(activeTab?.agent, installed);
   const activeHandoff = activeId ? handoffs[activeId] : undefined;
+  const reviewTargets = useMemo(
+    () =>
+      activeTab
+        ? rankReviewTargets(
+            tabs,
+            activeTab,
+            labels,
+            statuses,
+            runningAgents,
+            reviewOrigins[activeTab.id] ?? null,
+          )
+        : [],
+    [activeTab, tabs, labels, statuses, runningAgents, reviewOrigins],
+  );
+  const sendForReview = useCallback(async (reply: Reply, targetId: string, mode: ReviewMode) => {
+    const filePath = await invoke<string>("reply_write_temp", { text: reply.text });
+    const prompt = reviewPrompt(filePath, mode);
+    const fromId = latest.current.activeId;
+    if (fromId && fromId !== targetId) {
+      setReviewOrigins((prev) => ({ ...prev, [targetId]: fromId }));
+    }
+    setActiveId(targetId);
+    // 下一幀目標分頁已顯示：先重算寬度再把指令填進輸入框（不按 Enter，由使用者確認送出）
+    requestAnimationFrame(() => {
+      const session = sessions.current.get(targetId);
+      session?.fit();
+      session?.paste(prompt);
+    });
+  }, []);
 
   const duplicateActions = useMemo<PaletteAction[]>(
     () => [
@@ -1127,6 +1161,8 @@ export default function App() {
             onPickEditor={chooseEditor}
             activity={activities[activeTab.id] ?? EMPTY_ACTIVITY}
             replySignal={replySignals[activeTab.path] ?? 0}
+            reviewTargets={reviewTargets}
+            onSendReview={sendForReview}
             light={lightUi}
             onCollapse={flipSidebar}
           />
