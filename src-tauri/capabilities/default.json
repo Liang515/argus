@@ -8,6 +8,9 @@
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",
+    "core:window:allow-set-badge-count",
+    "core:window:allow-request-user-attention",
+    "core:window:allow-set-title",
     "clipboard-manager:allow-write-text",
     "opener:allow-open-url",
     "opener:allow-default-urls",

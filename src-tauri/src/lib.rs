@@ -5,6 +5,7 @@ mod git;
 mod handoff;
 mod hook;
 mod integration;
+mod notify_os;
 mod pasteboard;
 mod paths;
 mod project;
@@ -224,6 +225,7 @@ pub fn run() {
             project::unwatch_project,
             replies::replies_list,
             replies::reply_write_temp,
+            notify_os::send_system_notification,
             confirm_quit,
             cancel_quit,
         ])
