@@ -44,6 +44,10 @@ export interface ActivityItem {
   status?: "running" | "ok" | "fail" | "unknown";
   /** 執行花了多久（毫秒），只有收到結束事件才有 */
   took?: number;
+  /** 所屬這一輪開始的時間（供撞檔判斷兩邊是否真的同時在進行） */
+  turnStart?: number;
+  /** 所屬這一輪結束的時間；未結束時為 undefined */
+  turnEnd?: number;
 }
 
 export interface Todo {
@@ -58,6 +62,8 @@ export interface ActivityState {
   next: number;
   /** 本輪已顯示的使用者訊息（供 agy PreInvocation 同一輪重複送出時去重） */
   turnPrompt?: string;
+  /** 目前正在進行這一輪的開始時間；結束後清回 undefined */
+  turnStart?: number;
 }
 
 export const EMPTY_ACTIVITY: ActivityState = { todos: [], items: [], next: 0 };
@@ -118,46 +124,77 @@ function findRunning(items: ActivityItem[], id?: string): number {
   return -1;
 }
 
+/** 結束目前這一輪：替本輪尚未標記結束時間的項目補上 `turnEnd`，並清掉輪次狀態。 */
+export function closeActivityTurn(state: ActivityState, now: number): ActivityState {
+  const hasOpen = state.items.some((it) => it.turnStart !== undefined && it.turnEnd === undefined);
+  if (!hasOpen && state.turnStart === undefined && state.turnPrompt === undefined) return state;
+  return {
+    ...state,
+    turnStart: undefined,
+    turnPrompt: undefined,
+    items: hasOpen
+      ? state.items.map((it) =>
+          it.turnStart !== undefined && it.turnEnd === undefined ? { ...it, turnEnd: now } : it,
+        )
+      : state.items,
+  };
+}
+
 export function applyActivity(
   state: ActivityState,
   event: ActivityEvent,
   now: number,
 ): ActivityState {
-  const push = (item: Omit<ActivityItem, "key">): ActivityState => {
-    const items = [...state.items, { ...item, key: state.next }].slice(-MAX_ITEMS);
-    return { ...state, items, next: state.next + 1 };
+  const pushOn = (base: ActivityState, item: Omit<ActivityItem, "key">): ActivityState => {
+    const items = [...base.items, { ...item, key: base.next }].slice(-MAX_ITEMS);
+    return { ...base, items, next: base.next + 1 };
   };
   switch (event.k) {
-    case "prompt":
+    case "prompt": {
       if (event.dedup && state.turnPrompt === event.text) return state;
+      const base = closeActivityTurn(state, now);
       // 新的一輪：上一輪的計畫已經不一定適用，先清掉，等 agent 重新列
       return {
-        ...push({ at: now, kind: "prompt", target: event.text, detail: event.detail }),
+        ...pushOn(base, { at: now, kind: "prompt", target: event.text, detail: event.detail }),
         todos: [],
         turnPrompt: event.text,
+        turnStart: now,
       };
-    case "start":
-      return push({
-        id: event.id,
-        at: now,
-        kind: event.verb,
-        target: event.target,
-        add: event.add,
-        detail: event.detail,
-        path: event.path,
-        status: "running",
-      });
-    case "done":
-      return push({
-        id: event.id,
-        at: now,
-        kind: event.verb,
-        target: event.target,
-        add: event.add,
-        detail: event.detail,
-        path: event.path,
-        status: event.ok ? "ok" : "fail",
-      });
+    }
+    case "start": {
+      const turnStart = state.turnStart ?? now;
+      return {
+        ...pushOn(state, {
+          id: event.id,
+          at: now,
+          kind: event.verb,
+          target: event.target,
+          add: event.add,
+          detail: event.detail,
+          path: event.path,
+          status: "running",
+          turnStart,
+        }),
+        turnStart,
+      };
+    }
+    case "done": {
+      const turnStart = state.turnStart ?? now;
+      return {
+        ...pushOn(state, {
+          id: event.id,
+          at: now,
+          kind: event.verb,
+          target: event.target,
+          add: event.add,
+          detail: event.detail,
+          path: event.path,
+          status: event.ok ? "ok" : "fail",
+          turnStart,
+        }),
+        turnStart,
+      };
+    }
     case "end": {
       const i = findRunning(state.items, event.id);
       if (i === -1) return state;
@@ -168,16 +205,14 @@ export function applyActivity(
     case "todos":
       return { ...state, todos: event.items.map(normalizeTodo) };
     case "stop": {
-      const hasRunning = state.items.some((it) => it.status === "running");
-      if (!hasRunning && state.turnPrompt === undefined) return state;
+      const closed = closeActivityTurn(state, now);
+      const hasRunning = closed.items.some((it) => it.status === "running");
+      if (!hasRunning) return closed;
       return {
-        ...state,
-        turnPrompt: undefined,
-        items: hasRunning
-          ? state.items.map((it) =>
-              it.status === "running" ? { ...it, status: "unknown" as const } : it,
-            )
-          : state.items,
+        ...closed,
+        items: closed.items.map((it) =>
+          it.status === "running" ? { ...it, status: "unknown" as const } : it,
+        ),
       };
     }
   }

@@ -35,7 +35,7 @@ const zh = {
   "tab.allTabs": "全部分頁",
   "tab.hiddenCount": "還有 {count} 個分頁不在畫面上，點開看全部分頁",
   "tab.listSep": "、",
-  "tab.collision": "撞檔警示：和「{others}」在 15 分鐘內都改了同一個檔案，可能互相覆蓋\n{files}",
+  "tab.collision": "撞檔警示：和「{others}」同時進行時都改了同一個檔案，可能互相覆蓋\n{files}",
 
   "palette.folderMissing": "找不到資料夾：{path}",
   "palette.placeholder": "搜尋專案或動作，或輸入路徑（~/…）開新分頁",
@@ -290,7 +290,7 @@ const en: Record<MessageKey, string> = {
   "tab.hiddenCount": "{count} more tab(s) out of view. Click to see all tabs",
   "tab.listSep": ", ",
   "tab.collision":
-    'Overlap: this tab and "{others}" both changed the same file in the last 15 minutes and may overwrite each other\n{files}',
+    'Overlap: this tab and "{others}" edited the same file while running at the same time and may overwrite each other\n{files}',
 
   "palette.folderMissing": "Folder not found: {path}",
   "palette.placeholder": "Search projects or actions, or type a path (~/…) to open it",

@@ -11,7 +11,12 @@ import { RecapPanel } from "./components/RecapPanel";
 import { ShortcutHelp } from "./components/ShortcutHelp";
 import { Sidebar } from "./components/Sidebar";
 import { TabBar } from "./components/TabBar";
-import { type ActivityState, applyActivity, EMPTY_ACTIVITY } from "./lib/activity";
+import {
+  type ActivityState,
+  applyActivity,
+  closeActivityTurn,
+  EMPTY_ACTIVITY,
+} from "./lib/activity";
 import {
   AGENT_IDS,
   AGENTS,
@@ -237,6 +242,15 @@ export default function App() {
           setStatuses((prev) => ({ ...prev, [id]: status }));
           setRunningAgents((prev) => ({ ...prev, [id]: agent }));
           setRecaps((prev) => noteStatus(prev, tab.path, status, agent, Date.now()));
+          if (status === "done" || status === "idle" || status === "off") {
+            const endedAt = Date.now();
+            setActivities((prev) => {
+              const cur = prev[id];
+              if (!cur) return prev;
+              const next = closeActivityTurn(cur, endedAt);
+              return next === cur ? prev : { ...prev, [id]: next };
+            });
+          }
           setHandoffs((prev) => {
             const current = prev[id];
             if (!current) return prev;

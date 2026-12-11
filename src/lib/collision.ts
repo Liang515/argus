@@ -1,10 +1,11 @@
 /**
- * 撞檔警示：同一個檔案在短時間內被兩個分頁的 agent 都改過，就在兩個分頁上提醒。
+ * 撞檔警示：兩個分頁的 agent 同時進行（工作區間重疊）且改了同一個檔案，就在兩個分頁上提醒。
+ * 先後接力修改同一個檔不算撞檔。
  * 只看 activity 裡的修改／寫入（完整路徑），所以用 shell 指令改的檔案和沒有 activity hook 的 Codex 偵測不到。
  */
 import type { ActivityState } from "./activity";
 
-/** 兩邊的修改都在這段時間內才算撞檔，超過就自動熄。 */
+/** 撞檔警示保留時間：重疊修改的兩邊都在這段時間內才顯示，超過就自動熄。 */
 export const COLLISION_WINDOW_MS = 15 * 60 * 1000;
 
 export interface Collision {
@@ -12,6 +13,15 @@ export interface Collision {
   path: string;
   /** 也改了這個檔案的其他分頁 */
   others: string[];
+}
+
+interface EditSpan {
+  start: number;
+  end: number;
+}
+
+function overlaps(a: EditSpan, b: EditSpan): boolean {
+  return a.start <= b.end && b.start <= a.end;
 }
 
 /** Windows 路徑不分大小寫、斜線方向不一；macOS 原樣比對。 */
@@ -32,40 +42,61 @@ export function relativeCollisionPath(filePath: string, basePath: string): strin
     : normFile.slice(prefix.length);
 }
 
-/** 每個分頁最近改過的檔案：正規化路徑 → 顯示用的原始路徑。失敗的修改不算。 */
-function recentEdits(state: ActivityState, since: number): Map<string, string> {
-  const edits = new Map<string, string>();
+/** 每個分頁最近改過的檔案：正規化路徑 → 原始路徑與各次修改所屬輪次的工作區間。失敗的修改不算。 */
+function recentEdits(
+  state: ActivityState,
+  since: number,
+): Map<string, { path: string; spans: EditSpan[] }> {
+  const edits = new Map<string, { path: string; spans: EditSpan[] }>();
   for (const it of state.items) {
     if (it.at < since || !it.path || it.status === "fail") continue;
     if (it.kind !== "edit" && it.kind !== "write") continue;
-    edits.set(normalizePath(it.path), it.path);
+    const key = normalizePath(it.path);
+    const span: EditSpan = {
+      start: it.turnStart ?? it.at,
+      end: it.turnEnd ?? Number.POSITIVE_INFINITY,
+    };
+    const entry = edits.get(key);
+    if (entry) {
+      entry.path = it.path;
+      entry.spans.push(span);
+    } else {
+      edits.set(key, { path: it.path, spans: [span] });
+    }
   }
   return edits;
 }
 
-/** 找出各分頁的撞檔；沒有撞檔的分頁不會出現在結果裡。 */
+/** 找出各分頁的撞檔；只有工作區間真的重疊的分頁會互相關聯，沒有撞檔的分頁不會出現。 */
 export function findCollisions(
   activities: Record<string, ActivityState>,
   now: number,
   windowMs = COLLISION_WINDOW_MS,
 ): Record<string, Collision[]> {
   const since = now - windowMs;
-  const byPath = new Map<string, { path: string; tabs: string[] }>();
+  const byPath = new Map<string, { path: string; tabs: { tabId: string; spans: EditSpan[] }[] }>();
   for (const [tabId, state] of Object.entries(activities)) {
-    for (const [key, path] of recentEdits(state, since)) {
+    for (const [key, { path, spans }] of recentEdits(state, since)) {
       const entry = byPath.get(key);
-      if (entry) entry.tabs.push(tabId);
-      else byPath.set(key, { path, tabs: [tabId] });
+      if (entry) entry.tabs.push({ tabId, spans });
+      else byPath.set(key, { path, tabs: [{ tabId, spans }] });
     }
   }
   const result: Record<string, Collision[]> = {};
   for (const { path, tabs } of byPath.values()) {
     if (tabs.length < 2) continue;
-    for (const tabId of tabs) {
-      const others = tabs.filter((id) => id !== tabId);
-      const list = result[tabId] ?? [];
+    for (const current of tabs) {
+      const others = tabs
+        .filter(
+          (other) =>
+            other.tabId !== current.tabId &&
+            current.spans.some((a) => other.spans.some((b) => overlaps(a, b))),
+        )
+        .map((other) => other.tabId);
+      if (others.length === 0) continue;
+      const list = result[current.tabId] ?? [];
       list.push({ path, others });
-      result[tabId] = list;
+      result[current.tabId] = list;
     }
   }
   return result;
