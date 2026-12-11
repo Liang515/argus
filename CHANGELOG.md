@@ -1,0 +1,92 @@
+# Changelog
+
+All notable changes to Argus are documented in this file.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Older releases (`v0.1.0`–`v0.1.33`) are listed on [GitHub Releases](https://github.com/Liang515/argus/releases).
+
+## [Unreleased]
+
+### Added
+
+- Automatic `HANDOFF.md` context injection for `agy` after clicking **Clear chat** (triggers on the first message in the new conversation via `SessionStart` `injectSteps`, with a 30-minute mark TTL; macOS and Windows).
+
+### Fixed
+
+- File collision warnings now only trigger when two tabs edit the same file during overlapping active turns, eliminating false positives during sequential handoffs.
+
+## [0.1.44] - 2026-12-11
+
+### Added
+
+- **Replies sidebar tab**: saves completed agent replies for Claude Code, `agy` (via `Stop` hook `transcriptPath`), and Codex (via `notify`).
+- **Tab cross-review**: send a saved reply to another tab as a temp file (`argus-review/`) via an in-page menu (fills the target input without pressing Enter) and send feedback back to the original tab.
+- **Recent work reply excerpts**: shows each project's latest reply excerpt in the Recent Work panel (`⌘J`).
+- **File collision warnings**: highlights tabs that edit the same file and shows the affected file paths on hover.
+- **Changes sidebar inline diff**: shows per-file `+/-` line counts and expands inline diffs (including untracked files, binary detection, size limits, and jump-to-line editor links).
+- **Background attention notifications**: sends rate-limited OS notifications (15s cooldown), requests user attention, and updates the macOS Dock badge and window title `(N) Argus` when an unfocused tab needs input.
+- **Codex `notify` integration**: wraps `codex -c notify=[...]` on macOS and Windows to capture completed turns (status light, activity, recent work, and replies) and enables in-session `/new` and `/resume` controls.
+
+### Fixed
+
+- Refit the terminal when WebGL context is lost so the canvas no longer covers the sidebar.
+- Hardened reply file storage permissions (`0600`), sidebar layout, and Windows collision path normalization.
+
+## [0.1.42] - 2026-12-06
+
+### Fixed
+
+- Show the idle status dot as soon as `agy` opens (before the first message), and reset hook detection when an agent exits.
+
+## [0.1.41] - 2026-12-06
+
+### Added
+
+- Remind Claude to write to `HANDOFF.md` in the project root (as a concise snapshot) when the user types a handoff prompt in a project without handoff rules.
+
+## [0.1.40] - 2026-12-06
+
+### Changed
+
+- Updated handoff protocol instructions to keep `HANDOFF.md` short as a current snapshot and archive older notes to `HANDOFF.archive.md`.
+
+## [0.1.39] - 2026-12-06
+
+### Added
+
+- Turn the tab status light red when `agy` waits for command or trust confirmation.
+- Recognize handoff prompts prefixed with a short acknowledgement (e.g. `ok 交接`, `好的，handoff`).
+
+## [0.1.38] - 2026-12-05
+
+### Changed
+
+- Gave the **New chat** button its own icon and made the switch-chat button more compact on narrow windows.
+
+## [0.1.37] - 2026-12-05
+
+### Added
+
+- Sidebar collapse/expand buttons, automatic sidebar hiding on narrow windows (`< 900px`), and slimmer tabs.
+
+## [0.1.36] - 2026-12-05
+
+### Fixed
+
+- Prevented terminal URL links from swallowing trailing full-width CJK punctuation and text.
+- Fixed pasting clipboard screenshots (`⌘V`) into Claude Code by forwarding empty text pastes.
+
+## [0.1.35] - 2026-12-04
+
+### Added
+
+- Paste full file paths when pasting files copied in Finder or dropping files onto the window.
+
+### Fixed
+
+- Wait for SF Mono to finish loading before opening the first terminal.
+
+## [0.1.34] - 2026-12-03
+
+### Fixed
+
+- Relaunch macOS auto-updates only after the previous Argus process exits so the Dock does not keep a duplicate icon.
