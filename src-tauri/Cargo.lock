@@ -70,7 +70,7 @@ dependencies = [
 
 [[package]]
 name = "argus"
-version = "0.1.42"
+version = "0.1.43"
 dependencies = [
  "dirs",
  "dunce",
