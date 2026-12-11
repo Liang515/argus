@@ -122,6 +122,30 @@ fn next_id(at: u64) -> String {
     format!("{at:x}-{:x}-{seq:x}", std::process::id())
 }
 
+/// 存一則回覆到專案的 JSONL，回傳存檔 id；內容為空或存不了就是 None。
+fn save_reply(
+    dir: &Path,
+    project: &str,
+    agent: &str,
+    session: Option<String>,
+    text: &str,
+) -> Option<String> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let at = now_ms();
+    let reply = Reply {
+        id: next_id(at),
+        at,
+        agent: agent.into(),
+        session,
+        text: clip_bytes(trimmed, MAX_REPLY_BYTES),
+    };
+    append(dir, project, &reply).ok()?;
+    Some(reply.id)
+}
+
 /// 從已解析的 Stop hook 資料存一則回覆，回傳存檔 id；不是 Stop、沒有回覆內容或存不了就是 None。
 /// `project_override` 是分頁開啟時的專案路徑（[`PROJECT_ENV`]），優先使用它讓在子目錄執行的 agent
 /// 仍歸到同一個分頁的專案。
@@ -142,19 +166,28 @@ pub fn record_from_value(dir: &Path, v: &Value, project_override: Option<&str>) 
             let transcript = v.get("transcript_path").and_then(Value::as_str)?;
             last_assistant_in_transcript(Path::new(transcript))
         })?;
-    let at = now_ms();
-    let reply = Reply {
-        id: next_id(at),
-        at,
-        agent: "claude".into(),
-        session: v
-            .get("session_id")
-            .and_then(Value::as_str)
-            .map(str::to_string),
-        text: clip_bytes(text.trim(), MAX_REPLY_BYTES),
-    };
-    append(dir, project, &reply).ok()?;
-    Some(reply.id)
+    let session = v
+        .get("session_id")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    save_reply(dir, project, "claude", session, &text)
+}
+
+/// 從 Codex `notify` 的 `agent-turn-complete` 資料存一則回覆。
+pub fn record_codex_value(dir: &Path, v: &Value, project_override: Option<&str>) -> Option<String> {
+    if v.get("type").and_then(Value::as_str) != Some("agent-turn-complete") {
+        return None;
+    }
+    let project = project_override
+        .filter(|p| !p.trim().is_empty())
+        .or_else(|| v.get("cwd").and_then(Value::as_str))?;
+    let text = v.get("last-assistant-message").and_then(Value::as_str)?;
+    let session = v
+        .get("thread-id")
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .map(str::to_string);
+    save_reply(dir, project, "codex", session, text)
 }
 
 #[cfg(test)]
@@ -546,5 +579,44 @@ mod tests {
         assert!(!b.exists());
         assert!(c.exists());
         assert!(keep.exists());
+    }
+
+    #[test]
+    fn stores_codex_turn_complete_replies() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = tempfile::tempdir().unwrap();
+        let subdir = project.path().join("sub");
+        fs::create_dir_all(&subdir).unwrap();
+        let store = dir.path().join("replies");
+        let payload = json!({
+            "type": "agent-turn-complete",
+            "thread-id": "thr-42",
+            "turn-id": "turn-1",
+            "cwd": subdir,
+            "input-messages": ["幫我看一下"],
+            "last-assistant-message": "已經修好了。",
+        });
+        let id =
+            record_codex_value(&store, &payload, Some(&project.path().to_string_lossy())).unwrap();
+        let listed = list(&store, &project.path().to_string_lossy());
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].id, id);
+        assert_eq!(listed[0].agent, "codex");
+        assert_eq!(listed[0].session.as_deref(), Some("thr-42"));
+        assert_eq!(listed[0].text, "已經修好了。");
+
+        // 其他事件或空白回覆不存
+        let other = json!({
+            "type": "other-event",
+            "cwd": project.path(),
+            "last-assistant-message": "ignored",
+        });
+        assert!(record_codex_value(&store, &other, None).is_none());
+        let empty = json!({
+            "type": "agent-turn-complete",
+            "cwd": project.path(),
+            "last-assistant-message": "   ",
+        });
+        assert!(record_codex_value(&store, &empty, None).is_none());
     }
 }

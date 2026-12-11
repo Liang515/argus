@@ -65,6 +65,54 @@ pub fn osc_messages_with(
     out
 }
 
+/// Codex `notify` 收到的 JSON（從命令列參數傳進來）轉成一組 OSC 7777 訊息並存下回覆。
+/// 只處理 `agent-turn-complete`；若帶了 `input-messages`，先送 `running`＋`prompt` 再送 `done`＋`stop`，
+/// 讓近況、活動與交接流程都跟 Claude／agy 對齊。
+pub fn codex_osc_messages(
+    payload: &str,
+    replies_dir: Option<&std::path::Path>,
+    project: Option<&str>,
+) -> Vec<String> {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(payload) else {
+        return Vec::new();
+    };
+    if v.get("type").and_then(serde_json::Value::as_str) != Some("agent-turn-complete") {
+        return Vec::new();
+    }
+    let mut out = Vec::with_capacity(4);
+    if let Some(prompt) = activity::codex_prompt(&v)
+        && let Ok(json) = serde_json::to_string(&prompt)
+    {
+        out.push("argus;running;codex".into());
+        out.push(format!("argus-activity;{json}"));
+    }
+    out.push("argus;done;codex".into());
+    let reply = replies_dir.and_then(|dir| crate::replies::record_codex_value(dir, &v, project));
+    if let Ok(json) = serde_json::to_string(&activity::Event::Stop { reply }) {
+        out.push(format!("argus-activity;{json}"));
+    }
+    out
+}
+
+/// `argus --hook-codex`（macOS `codex-notify.sh` 用）：讀 stdin 的 Codex notify JSON，
+/// 每行印出一則 OSC 7777 內容（無控制字元），並把回覆存進 `~/.argus/replies/`。
+pub fn hook_codex_main() {
+    use std::io::Read;
+    let mut payload = String::new();
+    if std::io::stdin()
+        .take(activity::MAX_PAYLOAD)
+        .read_to_string(&mut payload)
+        .is_err()
+    {
+        return;
+    }
+    let replies_dir = crate::replies::default_dir();
+    let project = std::env::var(crate::replies::PROJECT_ENV).ok();
+    for line in codex_osc_messages(&payload, replies_dir.as_deref(), project.as_deref()) {
+        println!("{line}");
+    }
+}
+
 /// 狀態只能是固定幾種，agent 只能是 agy；其他參數一律不送，避免把任意文字塞進前端。
 fn parse_args(args: &[String]) -> Option<(&str, Option<&str>)> {
     let state = args.first()?.as_str();
@@ -83,8 +131,28 @@ fn parse_args(args: &[String]) -> Option<(&str, Option<&str>)> {
 }
 
 /// `argus --hook <狀態> [agent]`：讀 stdin 的 hook 資料，送給 Argus 後結束。
+/// `argus --hook codex <json>`：Codex `notify` 把 JSON 放在命令列參數（不讀 stdin，避免卡住）。
 /// agy 的 hook 一定要在 stdout 回 JSON，所以不管成敗都印 `{}`。
 pub fn hook_main(args: &[String]) {
+    if args.first().map(String::as_str) == Some("codex") {
+        if let Some(payload) = args.get(1)
+            && payload.len() as u64 <= activity::MAX_PAYLOAD
+            && let (Ok(pipe), Ok(id)) = (std::env::var(PIPE_ENV), std::env::var(TAB_ENV))
+        {
+            let project = std::env::var(crate::replies::PROJECT_ENV).ok();
+            let osc = codex_osc_messages(
+                payload,
+                crate::replies::default_dir().as_deref(),
+                project.as_deref(),
+            );
+            if !osc.is_empty()
+                && let Ok(bytes) = serde_json::to_vec(&HookMessage { id, osc })
+            {
+                send(&pipe, &bytes);
+            }
+        }
+        return;
+    }
     use std::io::Read;
     let parsed = parse_args(args);
     let mut payload = String::new();
@@ -365,5 +433,49 @@ mod tests {
             "x".repeat(MAX_MESSAGE)
         );
         assert_eq!(parse_message(huge.as_bytes()), None);
+    }
+
+    #[test]
+    fn codex_notify_emits_prompt_done_and_records_reply() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = tempfile::tempdir().unwrap();
+        let payload = serde_json::json!({
+            "type": "agent-turn-complete",
+            "thread-id": "t-1",
+            "cwd": project.path(),
+            "input-messages": ["檢查測試"],
+            "last-assistant-message": "全部通過。",
+        })
+        .to_string();
+        let osc = codex_osc_messages(&payload, Some(dir.path()), None);
+        assert_eq!(osc.len(), 4);
+        assert_eq!(osc[0], "argus;running;codex");
+        assert!(osc[1].starts_with("argus-activity;{\"k\":\"prompt\""));
+        assert!(osc[1].contains("檢查測試"));
+        assert_eq!(osc[2], "argus;done;codex");
+        assert!(osc[3].starts_with("argus-activity;{\"k\":\"stop\",\"reply\":"));
+
+        // 整包要能通過 pipe 驗證（最多 4 則）
+        let message = HookMessage {
+            id: "tab-c".into(),
+            osc,
+        };
+        let bytes = serde_json::to_vec(&message).unwrap();
+        assert_eq!(parse_message(&bytes), Some(message));
+
+        // 沒有 input-messages 時只送 done + stop
+        let minimal = serde_json::json!({
+            "type": "agent-turn-complete",
+            "cwd": project.path(),
+        })
+        .to_string();
+        assert_eq!(
+            codex_osc_messages(&minimal, Some(dir.path()), None),
+            vec!["argus;done;codex", "argus-activity;{\"k\":\"stop\"}"]
+        );
+
+        // 非 agent-turn-complete 或非 JSON 不送任何訊號
+        assert!(codex_osc_messages(r#"{"type":"other"}"#, None, None).is_empty());
+        assert!(codex_osc_messages("not json", None, None).is_empty());
     }
 }

@@ -59,7 +59,8 @@ const zh = {
   "side.tabActivity": "活動",
   "side.tabChanges": "變更",
   "side.tabHandoff": "交接",
-  "reply.empty": "Claude 每次做完，對你說的話會留在這裡（最近 20 則，重開 Argus 也還在）。",
+  "reply.empty":
+    "Claude 或 Codex 每次做完，對你說的話會留在這裡（最近 20 則，重開 Argus 也還在）。",
   "reply.review": "請其他分頁審查",
   "reply.reviewTitle": "把回覆存成暫存檔，並將審查指令填進目標分頁輸入框（不自動送出）",
   "reply.reviewReturn": "送回原分頁",
@@ -219,7 +220,7 @@ const zh = {
   "help.agents.ownKeys": "Claude／Antigravity 裡按 ?",
   "help.agents.own": "查看 agent 自己的按鍵（例如 Claude 的 ⇧Tab 切換模式）",
   "help.agents.buttons":
-    "沒有 agent：啟動／接續；Claude／Antigravity 閒置：新對話／切換對話；agent 執行中：在新分頁開其他 agent",
+    "沒有 agent：啟動／接續；agent 閒置或完成：新對話／切換對話；agent 執行中：在新分頁開其他 agent",
 
   "err.dir_missing": "資料夾不存在",
   "err.file_missing": "檔案不存在",
@@ -309,7 +310,7 @@ const en: Record<MessageKey, string> = {
   "side.tabChanges": "Changes",
   "side.tabHandoff": "Handoff",
   "reply.empty":
-    "Each time Claude finishes, what it told you stays here (the last 20, kept after Argus restarts).",
+    "Each time Claude or Codex finishes, what it told you stays here (the last 20, kept after Argus restarts).",
   "reply.review": "Ask another tab to review",
   "reply.reviewTitle":
     "Save this reply to a temp file and fill a review prompt into the target tab (won't press Enter)",
@@ -477,7 +478,7 @@ const en: Record<MessageKey, string> = {
   "help.agents.ownKeys": "? in Claude / Antigravity",
   "help.agents.own": "Show the agent's own keys (e.g. ⇧Tab in Claude switches modes)",
   "help.agents.buttons":
-    "No agent: start / resume. Claude / Antigravity idle: new chat / switch chat. Agent busy: open another agent in a new tab",
+    "No agent: start / resume. Agent idle or done: new chat / switch chat. Agent busy: open another agent in a new tab",
 
   "err.dir_missing": "Folder not found",
   "err.file_missing": "File not found",

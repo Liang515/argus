@@ -116,6 +116,12 @@ fn argus_env(
             "ARGUS_HOOKS".into(),
             integration.hooks_file.to_string_lossy().into_owned(),
         ));
+        if !integration.codex_notify.is_empty() {
+            extra.push((
+                crate::integration::CODEX_NOTIFY_ENV.into(),
+                integration.codex_notify.clone(),
+            ));
+        }
         if Path::new(shell).file_name().is_some_and(|n| n == "zsh") {
             if let Ok(user_zdotdir) = std::env::var("ZDOTDIR") {
                 extra.push(("ARGUS_USER_ZDOTDIR".into(), user_zdotdir));
@@ -137,20 +143,29 @@ fn shell(_hooks: bool) -> (String, Vec<String>) {
     (shell, vec!["-l".into()])
 }
 
-/// Windows 版的 `claude` 包裝（同 zsh 的 `function claude`）：在使用者的 profile 之後定義，
-/// 執行 claude 時自動帶上狀態回報 hooks。使用者的 alias 會蓋過函式，所以先移除
-/// （`-ErrorAction Ignore`：沒有 alias 時也不在 `$Error` 留紀錄）。
-/// 找真正的 claude 時只看執行檔（claude.exe、npm 的 claude.cmd；不然會找到這個函式自己，
-/// .ps1 也可能被執行原則擋下）。PowerShell 函式不會把管線輸入交給裡面的程式，
-/// `git diff | claude -p` 要自己轉交；沒有管線時不能轉，互動畫面要用原本的輸入。
+/// Windows 版的 `claude` 與 `codex` 包裝（同 zsh 的函式）：在使用者的 profile 之後定義，
+/// 執行 claude 時自動帶上狀態回報 hooks，執行 codex 時帶上 `-c notify=[...]`（不改寫 `~/.codex/config.toml`）。
+/// 使用者的 alias 會蓋過函式，所以先移除（`-ErrorAction Ignore`：沒有 alias 時也不在 `$Error` 留紀錄）。
+/// 找真正的執行檔時只看 Application（.exe、npm 的 .cmd；不然會找到函式自己，.ps1 也可能被執行原則擋下）。
+/// PowerShell 函式不會把管線輸入交給裡面的程式，`git diff | claude -p` 要自己轉交；沒有管線時不能轉，互動畫面要用原本的輸入。
 /// 不能有雙引號：整段是一個命令列參數。
 #[cfg(windows)]
-const POWERSHELL_CLAUDE: &str = "Remove-Item Alias:claude -Force -ErrorAction Ignore; \
+const POWERSHELL_WRAPPERS: &str = "Remove-Item Alias:claude -Force -ErrorAction Ignore; \
 function global:claude { \
 $c = Get-Command claude -CommandType Application -ErrorAction Ignore | Select-Object -First 1; \
 if (-not $c) { Write-Error 'claude: command not found'; return }; \
 if ($MyInvocation.ExpectingInput) { $input | & $c.Source --settings $env:ARGUS_HOOKS @args } \
-else { & $c.Source --settings $env:ARGUS_HOOKS @args } }";
+else { & $c.Source --settings $env:ARGUS_HOOKS @args } }; \
+Remove-Item Alias:codex -Force -ErrorAction Ignore; \
+function global:codex { \
+$c = Get-Command codex -CommandType Application -ErrorAction Ignore | Select-Object -First 1; \
+if (-not $c) { Write-Error 'codex: command not found'; return }; \
+if ($env:ARGUS_CODEX_NOTIFY) { \
+if ($MyInvocation.ExpectingInput) { $input | & $c.Source -c $env:ARGUS_CODEX_NOTIFY @args } \
+else { & $c.Source -c $env:ARGUS_CODEX_NOTIFY @args } \
+} else { \
+if ($MyInvocation.ExpectingInput) { $input | & $c.Source @args } \
+else { & $c.Source @args } } }";
 
 /// Windows：有裝 PowerShell 7（pwsh）就用它，否則用系統內建的 Windows PowerShell。
 #[cfg(windows)]
@@ -164,7 +179,7 @@ fn shell(hooks: bool) -> (String, Vec<String>) {
         args.extend([
             "-NoExit".into(),
             "-Command".into(),
-            POWERSHELL_CLAUDE.into(),
+            POWERSHELL_WRAPPERS.into(),
         ]);
     }
     (shell, args)
@@ -485,25 +500,35 @@ mod tests {
             "@echo ARGS:%*\r\n@for /f \"delims=\" %%l in ('more') do @echo STDIN:%%l\r\n",
         )
         .unwrap();
+        std::fs::write(dir.path().join("codex.cmd"), "@echo CODEX:%*\r\n").unwrap();
         let path = format!(
             "{};{}",
             dir.path().display(),
             std::env::var("PATH").unwrap()
         );
         let script = format!(
-            "Set-Alias claude Get-Date; {POWERSHELL_CLAUDE}; claude -c 'two words'; \
-             'piped-line' | claude -p; Write-Output ('errors:' + $Error.Count)"
+            "Set-Alias claude Get-Date; Set-Alias codex Get-Date; {POWERSHELL_WRAPPERS}; \
+             claude -c 'two words'; 'piped-line' | claude -p; codex resume --last; \
+             Write-Output ('errors:' + $Error.Count)"
         );
         let out = std::process::Command::new("powershell.exe")
             .args(["-NoLogo", "-NoProfile", "-Command", &script])
             .env("PATH", path)
             .env("ARGUS_HOOKS", r"C:\x\hooks.json")
+            .env(
+                crate::integration::CODEX_NOTIFY_ENV,
+                r"notify=['C:\x\argus.exe','--hook','codex']",
+            )
             .output()
             .unwrap();
         let stdout = String::from_utf8_lossy(&out.stdout);
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert!(
             stdout.contains(r#"ARGS:--settings C:\x\hooks.json -c "two words""#),
+            "{stdout}\n{stderr}"
+        );
+        assert!(
+            stdout.contains(r"CODEX:-c notify=['C:\x\argus.exe','--hook','codex'] resume --last"),
             "{stdout}\n{stderr}"
         );
         // 管線輸入要送進 claude（Windows PowerShell 5.1 送給外部程式時前面會加 BOM，和包裝無關）
@@ -522,12 +547,17 @@ mod tests {
         let integration = Integration {
             hooks_file: "/d/hooks.json".into(),
             zsh_dir: "/d/zsh".into(),
+            codex_notify: "notify=['sh','/d/codex-notify.sh']".into(),
             pipe: None,
         };
         let tty = Path::new("/dev/ttys004");
         let zsh = argus_env("t", "/p", Some(tty), "/bin/zsh", Some(&integration));
         assert_eq!(get(&zsh, "ARGUS_TTY"), Some("/dev/ttys004"));
         assert_eq!(get(&zsh, "ARGUS_HOOKS"), Some("/d/hooks.json"));
+        assert_eq!(
+            get(&zsh, crate::integration::CODEX_NOTIFY_ENV),
+            Some("notify=['sh','/d/codex-notify.sh']")
+        );
         assert_eq!(get(&zsh, "ZDOTDIR"), Some("/d/zsh"));
         let bash = argus_env("t", "/p", Some(tty), "/bin/bash", Some(&integration));
         assert_eq!(get(&bash, "ZDOTDIR"), None);

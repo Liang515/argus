@@ -423,6 +423,27 @@ fn summarize_value(v: &Value) -> Option<Event> {
     }
 }
 
+/// 從 Codex `notify` 的 `agent-turn-complete` 擷取這輪使用者送出的訊息（`input-messages`）。
+pub fn codex_prompt(v: &Value) -> Option<Event> {
+    let parts: Vec<&str> = v
+        .get("input-messages")?
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .collect();
+    if parts.is_empty() {
+        return None;
+    }
+    let full = parts.join("\n");
+    let text = clip(&full);
+    (!text.is_empty()).then(|| Event::Prompt {
+        detail: fuller(&full, &text),
+        text,
+        dedup: false,
+    })
+}
+
 /// 整理摘要；回覆結束時把完整回覆存到 `replies_dir`，摘要只帶存檔 id（回覆太長，不能走終端機）。
 pub fn summarize_and_record(
     payload: &str,
@@ -745,5 +766,29 @@ mod tests {
             !line.contains('\u{7}') && !line.contains('\u{1b}'),
             "{line}"
         );
+    }
+
+    #[test]
+    fn extracts_codex_input_messages_as_prompt() {
+        let single = json!({"input-messages": ["修這個 bug"]});
+        assert_eq!(
+            codex_prompt(&single),
+            Some(Event::Prompt {
+                text: "修這個 bug".into(),
+                dedup: false,
+                detail: None,
+            })
+        );
+        let multi = json!({"input-messages": ["第一句", "  ", "第二句"]});
+        assert_eq!(
+            codex_prompt(&multi),
+            Some(Event::Prompt {
+                text: "第一句".into(),
+                dedup: false,
+                detail: Some("第一句\n第二句".into()),
+            })
+        );
+        assert_eq!(codex_prompt(&json!({"input-messages": ["   "]})), None);
+        assert_eq!(codex_prompt(&json!({})), None);
     }
 }
