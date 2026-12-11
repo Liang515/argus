@@ -38,6 +38,8 @@ fn classify<'a>(state: &'a str, payload: &str) -> &'a str {
 }
 
 /// 狀態加上活動摘要，順序和 macOS hook 寫進終端機的一樣（先燈號，前端才知道活動是哪個 agent 的）。
+/// 正式程式改用 [`osc_messages_with`]，這個只留給測試。
+#[cfg(test)]
 pub fn osc_messages(state: &str, agent: Option<&str>, payload: &str) -> Vec<String> {
     osc_messages_with(state, agent, payload, None)
 }
