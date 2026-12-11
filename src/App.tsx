@@ -22,6 +22,7 @@ import {
   isAgentId,
   preferredAgent,
 } from "./lib/agents";
+import { findCollisions } from "./lib/collision";
 import { type CustomAgent, parseCustomAgents } from "./lib/customAgents";
 import { nextFontSize, parseFontSize } from "./lib/fontSize";
 import { pushRecent } from "./lib/fuzzy";
@@ -79,6 +80,10 @@ const RECAP_SAVE_DELAY_MS = 1500;
 const SIDEBAR_KEY = "argus.sidebar";
 const THEME_KEY = "argus.theme";
 const FONT_SIZE_KEY = "argus.fontSize";
+/** 看過「兩個 agent 共用同一個資料夾」說明了 */
+const SAME_FOLDER_HINT_KEY = "argus.sameFolderHintSeen";
+/** 有撞檔警示時多久重算一次，讓超過時間窗的警示自己熄掉 */
+const COLLISION_TICK_MS = 60 * 1000;
 
 function loadFontSize(): number {
   try {
@@ -146,6 +151,16 @@ export default function App() {
   const [statuses, setStatuses] = useState<Record<string, ClaudeStatus>>({});
   const [runningAgents, setRunningAgents] = useState<Record<string, AgentId>>({});
   const [activities, setActivities] = useState<Record<string, ActivityState>>({});
+  // 撞檔警示：每次重算都用當下時間；clock 只是讓警示在沒有新動作時也能到時熄掉
+  const [clock, setClock] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: clock 只用來觸發重算
+  const collisions = useMemo(() => findCollisions(activities, Date.now()), [activities, clock]);
+  const hasCollisions = Object.keys(collisions).length > 0;
+  useEffect(() => {
+    if (!hasCollisions) return;
+    const timer = setInterval(() => setClock((c) => c + 1), COLLISION_TICK_MS);
+    return () => clearInterval(timer);
+  }, [hasCollisions]);
   // 正在交接的分頁（送出了交接指令，還沒清除或取消）
   const [handoffs, setHandoffs] = useState<Record<string, HandoffPhase>>({});
   const [installed, setInstalled] = useState<AgentId[]>(["claude"]);
@@ -599,6 +614,18 @@ export default function App() {
     });
   }, []);
 
+  /** 第一次在被占用的分頁旁開同資料夾的 agent：說明兩邊共用檔案與撞檔警示，只出現一次。 */
+  const sameFolderHintOnce = useCallback(async () => {
+    try {
+      if (localStorage.getItem(SAME_FOLDER_HINT_KEY)) return;
+      localStorage.setItem(SAME_FOLDER_HINT_KEY, "1");
+    } catch {
+      return;
+    }
+    await message(t("app.sameFolderHint"), { title: t("app.sameFolderTitle"), kind: "info" });
+    refocusTerminal();
+  }, [refocusTerminal]);
+
   const closePalette = useCallback(() => {
     setPalette(null);
     refocusTerminal();
@@ -659,9 +686,11 @@ export default function App() {
         target.launched(step.agent);
         if (intent === "resume" && step.agent === "claude") target.watchResume();
         target.runWhenReady(step.command);
+        // 被占用的是 agent（不是 dev server 之類的指令）才說明共用檔案
+        if (status !== "off") void sameFolderHintOnce();
       } else session.focus();
     },
-    [sessionFor, insertTabAfter],
+    [sessionFor, insertTabAfter, sameFolderHintOnce],
   );
 
   /**
@@ -712,8 +741,9 @@ export default function App() {
       const target = sessionFor(insertTabAfter(tab, tab.path));
       if (agent.base) target.launched(agent.base);
       target.runWhenReady(agent.command);
+      if (agent.base && (st[active] ?? "off") !== "off") void sameFolderHintOnce();
     },
-    [sessionFor, insertTabAfter],
+    [sessionFor, insertTabAfter, sameFolderHintOnce],
   );
 
   const editCustomAgents = useCallback(() => {
@@ -1035,6 +1065,7 @@ export default function App() {
         branches={branches}
         statuses={statuses}
         runningAgents={runningAgents}
+        collisions={collisions}
         preferredAgent={activePreferred}
         installed={installed}
         fullscreen={fullscreen}

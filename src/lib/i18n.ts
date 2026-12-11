@@ -33,6 +33,8 @@ const zh = {
   "tab.shortcutsTitle": "鍵盤快捷鍵 (⌘/)",
   "tab.allTabs": "全部分頁",
   "tab.hiddenCount": "還有 {count} 個分頁不在畫面上，點開看全部分頁",
+  "tab.listSep": "、",
+  "tab.collision": "撞檔警示：和「{others}」在 15 分鐘內都改了同一個檔案，可能互相覆蓋\n{files}",
 
   "palette.folderMissing": "找不到資料夾：{path}",
   "palette.placeholder": "搜尋專案或動作，或輸入路徑（~/…）開新分頁",
@@ -134,6 +136,9 @@ const zh = {
   "app.dupSame": "同一個資料夾（共用檔案，適合看 log、跑指令）",
   "app.dupWorktree": "新的 git worktree（獨立資料夾與分支，兩個 agent 不會互相覆蓋）",
   "app.dupPlaceholder": "在目前專案再開一個分頁…",
+  "app.sameFolderTitle": "兩個 agent 共用同一個資料夾",
+  "app.sameFolderHint":
+    "這個分頁已經有 agent 在工作，新的 agent 開在旁邊的分頁，兩邊共用同一份檔案。\n\n改不同檔案沒問題；兩邊改到同一個檔案時，分頁上會出現撞檔警示。大改動可以按 ⌘⇧T 改開 git worktree（獨立資料夾與分支）。\n\n這個提示只會出現一次。",
   "app.hideSidebar": "隱藏側欄",
   "app.zoomIn": "放大終端機字體",
   "app.zoomOut": "縮小終端機字體",
@@ -266,6 +271,9 @@ const en: Record<MessageKey, string> = {
   "tab.shortcutsTitle": "Keyboard shortcuts (⌘/)",
   "tab.allTabs": "All tabs",
   "tab.hiddenCount": "{count} more tab(s) out of view. Click to see all tabs",
+  "tab.listSep": ", ",
+  "tab.collision":
+    'Overlap: this tab and "{others}" both changed the same file in the last 15 minutes and may overwrite each other\n{files}',
 
   "palette.folderMissing": "Folder not found: {path}",
   "palette.placeholder": "Search projects or actions, or type a path (~/…) to open it",
@@ -374,6 +382,9 @@ const en: Record<MessageKey, string> = {
   "app.dupWorktree":
     "New Git worktree (its own folder and branch, so two agents don't overwrite each other)",
   "app.dupPlaceholder": "Open another tab for this project…",
+  "app.sameFolderTitle": "Two agents in one folder",
+  "app.sameFolderHint":
+    "An agent is already working in this tab, so the new one opens in the next tab and both share the same files.\n\nWorking on different files is fine. If both change the same file, the tabs show an overlap warning. For big changes, press ⌘⇧T and choose a Git worktree (its own folder and branch).\n\nYou'll only see this once.",
   "app.hideSidebar": "Hide sidebar",
   "app.zoomIn": "Make terminal text bigger",
   "app.zoomOut": "Make terminal text smaller",
