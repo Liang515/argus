@@ -276,6 +276,10 @@ export class TerminalSession {
       webgl.onContextLoss(() => {
         webgl.dispose();
         this.fit();
+        // DOM renderer 若在下一幀才重算完字寬，再補一次 fit
+        requestAnimationFrame(() => {
+          if (!this.disposed) this.fit();
+        });
       });
       this.term.loadAddon(webgl);
     } catch {

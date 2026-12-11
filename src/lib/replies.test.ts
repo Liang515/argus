@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { replyExcerpt } from "./replies";
+import { nextOpenReply, replyExcerpt } from "./replies";
 
 describe("replyExcerpt", () => {
   it("去掉標題、粗體、行內程式碼和連結語法", () => {
@@ -26,5 +26,37 @@ describe("replyExcerpt", () => {
     expect(replyExcerpt("改了 snake_case_name 和 __init__")).toBe(
       "改了 snake_case_name 和 __init__",
     );
+  });
+
+  it("純程式碼區塊回覆退回第一行程式碼，不留空白", () => {
+    expect(replyExcerpt("```ts\nconst x = 1;\nconst y = 2;\n```")).toBe("const x = 1;");
+  });
+
+  it("超長回覆會截到上限，不會把整份 64KB 塞進 DOM", () => {
+    const excerpt = replyExcerpt("很長的一段說明文字。".repeat(200));
+    expect(excerpt.length).toBeLessThanOrEqual(240);
+    expect(excerpt.startsWith("很長的一段說明文字。")).toBe(true);
+  });
+});
+
+describe("nextOpenReply", () => {
+  const list = (...ids: string[]) => ids.map((id) => ({ id }));
+
+  it("初次載入展開最新一則", () => {
+    expect(nextOpenReply(null, null, list("r2", "r1"))).toBe("r2");
+    expect(nextOpenReply(null, null, [])).toBeNull();
+  });
+
+  it("原本在看最新一則時，新回覆進來自動切到最新的", () => {
+    expect(nextOpenReply("r1", "r1", list("r2", "r1"))).toBe("r2");
+  });
+
+  it("正在看舊回覆或已手動收合時，新回覆進來不打斷", () => {
+    expect(nextOpenReply("r0", "r1", list("r2", "r1", "r0"))).toBe("r0");
+    expect(nextOpenReply(null, "r1", list("r2", "r1"))).toBeNull();
+  });
+
+  it("原本展開的舊回覆已被淘汰時收回 null", () => {
+    expect(nextOpenReply("old", "r1", list("r2", "r1"))).toBeNull();
   });
 });

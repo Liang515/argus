@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AgentId, AgentIntent } from "../lib/agents";
-import type { Collision } from "../lib/collision";
+import { type Collision, relativeCollisionPath } from "../lib/collision";
 import type { CustomAgent } from "../lib/customAgents";
 import type { HandoffPhase } from "../lib/handoff";
 import { keys, t } from "../lib/i18n";
@@ -390,10 +390,7 @@ function CollisionMark({
   const others = [...new Set(collisions.flatMap((c) => c.others))]
     .map((id) => labels[id] ?? id)
     .join(t("tab.listSep"));
-  const prefix = `${tab.path.replace(/[\\/]+$/, "")}/`;
-  const files = collisions
-    .map((c) => (c.path.startsWith(prefix) ? c.path.slice(prefix.length) : c.path))
-    .join("\n");
+  const files = collisions.map((c) => relativeCollisionPath(c.path, tab.path)).join("\n");
   const label = t("tab.collision", { others, files });
   return (
     <span role="img" aria-label={label} title={label} className="flex shrink-0 text-status-running">

@@ -93,14 +93,18 @@ fn child_env(
     env
 }
 
-/// Argus 專屬變數：分頁 id、終端機裝置路徑（給 hook 回報狀態），zsh 再加上 ZDOTDIR 包裝。
+/// Argus 專屬變數：分頁 id、專案路徑、終端機裝置路徑（給 hook 回報狀態），zsh 再加上 ZDOTDIR 包裝。
 fn argus_env(
     tab_id: &str,
+    project: &str,
     tty: Option<&Path>,
     shell: &str,
     integration: Option<&Integration>,
 ) -> Vec<(String, String)> {
-    let mut extra = vec![("ARGUS_TAB_ID".to_string(), tab_id.to_string())];
+    let mut extra = vec![
+        ("ARGUS_TAB_ID".to_string(), tab_id.to_string()),
+        (crate::replies::PROJECT_ENV.into(), project.to_string()),
+    ];
     if let Some(tty) = tty {
         extra.push(("ARGUS_TTY".into(), tty.to_string_lossy().into_owned()));
     }
@@ -235,7 +239,7 @@ pub fn pty_spawn(
     #[cfg(not(unix))]
     let tty: Option<std::path::PathBuf> = None;
     let command = build_command(&cwd, state.integration.is_some(), |shell| {
-        argus_env(&id, tty.as_deref(), shell, state.integration.as_ref())
+        argus_env(&id, &cwd, tty.as_deref(), shell, state.integration.as_ref())
     });
     let mut child = pair
         .slave
@@ -450,12 +454,13 @@ mod tests {
     fn sets_terminal_vars_and_extra() {
         let env = child_env(
             env_of(&[("TERM", "dumb")]),
-            argus_env("tab1", None, "/bin/bash", None),
+            argus_env("tab1", "/proj", None, "/bin/bash", None),
         );
         assert_eq!(get(&env, "TERM"), Some("xterm-256color"));
         assert_eq!(env.iter().filter(|(k, _)| k == "TERM").count(), 1);
         assert_eq!(get(&env, "COLORTERM"), Some("truecolor"));
         assert_eq!(get(&env, "ARGUS_TAB_ID"), Some("tab1"));
+        assert_eq!(get(&env, "ARGUS_PROJECT"), Some("/proj"));
     }
 
     // Windows 不補 LANG（見 child_env）
@@ -520,11 +525,11 @@ mod tests {
             pipe: None,
         };
         let tty = Path::new("/dev/ttys004");
-        let zsh = argus_env("t", Some(tty), "/bin/zsh", Some(&integration));
+        let zsh = argus_env("t", "/p", Some(tty), "/bin/zsh", Some(&integration));
         assert_eq!(get(&zsh, "ARGUS_TTY"), Some("/dev/ttys004"));
         assert_eq!(get(&zsh, "ARGUS_HOOKS"), Some("/d/hooks.json"));
         assert_eq!(get(&zsh, "ZDOTDIR"), Some("/d/zsh"));
-        let bash = argus_env("t", Some(tty), "/bin/bash", Some(&integration));
+        let bash = argus_env("t", "/p", Some(tty), "/bin/bash", Some(&integration));
         assert_eq!(get(&bash, "ZDOTDIR"), None);
         assert_eq!(get(&bash, "ARGUS_TTY"), Some("/dev/ttys004"));
     }

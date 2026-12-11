@@ -347,22 +347,28 @@ fn summarize_agy(v: &Value, cwd: Option<&str>) -> Option<Event> {
 }
 
 /// 整理一筆 hook 資料；不需要顯示的事件（SessionStart、Notification…）回傳 None。
+/// 整理摘要（不存回覆，只留給測試；正式程式改用 [`summarize_and_record`]）。
+#[cfg(test)]
 pub fn summarize(payload: &str) -> Option<Event> {
     let v: Value = serde_json::from_str(payload).ok()?;
+    summarize_value(&v)
+}
+
+fn summarize_value(v: &Value) -> Option<Event> {
     let cwd = v.get("cwd").and_then(Value::as_str);
     // agy hook 用 camelCase（hookEventName）；Claude Code 用 snake_case（hook_event_name）
     if v.get("hookEventName").is_some() {
-        return summarize_agy(&v, cwd);
+        return summarize_agy(v, cwd);
     }
-    let tool = str_of(&v, "tool_name");
+    let tool = str_of(v, "tool_name");
     let id = v
         .get("tool_use_id")
         .and_then(Value::as_str)
         .map(str::to_string);
     let input = v.get("tool_input").cloned().unwrap_or(Value::Null);
-    match str_of(&v, "hook_event_name") {
+    match str_of(v, "hook_event_name") {
         "UserPromptSubmit" => {
-            let full = str_of(&v, "prompt");
+            let full = str_of(v, "prompt");
             let text = clip(full);
             Some(Event::Prompt {
                 detail: fuller(full, &text),
@@ -418,10 +424,15 @@ pub fn summarize(payload: &str) -> Option<Event> {
 }
 
 /// 整理摘要；回覆結束時把完整回覆存到 `replies_dir`，摘要只帶存檔 id（回覆太長，不能走終端機）。
-pub fn summarize_and_record(payload: &str, replies_dir: Option<&Path>) -> Option<Event> {
-    match summarize(payload)? {
+pub fn summarize_and_record(
+    payload: &str,
+    replies_dir: Option<&Path>,
+    project: Option<&str>,
+) -> Option<Event> {
+    let v: Value = serde_json::from_str(payload).ok()?;
+    match summarize_value(&v)? {
         Event::Stop { .. } => Some(Event::Stop {
-            reply: replies_dir.and_then(|dir| crate::replies::record_from_payload(dir, payload)),
+            reply: replies_dir.and_then(|dir| crate::replies::record_from_value(dir, &v, project)),
         }),
         event => Some(event),
     }
@@ -438,7 +449,8 @@ pub fn hook_summary_main() {
         return;
     }
     let replies_dir = crate::replies::default_dir();
-    if let Some(event) = summarize_and_record(&payload, replies_dir.as_deref())
+    let project = std::env::var(crate::replies::PROJECT_ENV).ok();
+    if let Some(event) = summarize_and_record(&payload, replies_dir.as_deref(), project.as_deref())
         && let Ok(line) = serde_json::to_string(&event)
     {
         println!("{line}");

@@ -176,13 +176,13 @@ export function Sidebar({
         </button>
       </section>
 
-      <div className="mx-2.5 mt-2 mb-1 flex rounded-md bg-deck-bg p-0.5 text-[12px]">
+      <div className="mx-2.5 mt-2 mb-1 flex rounded-md bg-deck-bg p-0.5 text-[11.5px]">
         {VIEWS.map(({ id: v, label }) => (
           <button
             key={v}
             type="button"
             onClick={() => setView(v)}
-            className={`flex flex-1 items-center justify-center gap-1 rounded py-1 ${
+            className={`flex min-w-0 flex-auto items-center justify-center gap-1 whitespace-nowrap rounded px-1 py-1 ${
               view === v
                 ? "bg-deck-hover text-deck-text shadow-[inset_0_0_0_1px_var(--color-deck-border)]"
                 : "text-deck-muted hover:text-deck-text"

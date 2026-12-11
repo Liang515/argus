@@ -1,10 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AGENTS, type AgentId } from "../lib/agents";
 import { t } from "../lib/i18n";
 import { relativeTime } from "../lib/recap";
-import { type Reply, replyExcerpt } from "../lib/replies";
+import { nextOpenReply, type Reply, replyExcerpt } from "../lib/replies";
 import { MarkdownView } from "./MarkdownView";
+
+const TIME_TICK_MS = 60 * 1000;
 
 function agentLabel(agent: string): string {
   return AGENTS[agent as AgentId]?.label ?? agent;
@@ -25,23 +27,46 @@ export function ReplyPanel({
   const [replies, setReplies] = useState<Reply[] | undefined>(undefined);
   const [open, setOpen] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now);
+  const prevPath = useRef(path);
+  const latestId = useRef<string | null>(null);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: signal 只用來觸發重新讀檔
   useEffect(() => {
     let alive = true;
+    if (prevPath.current !== path) {
+      prevPath.current = path;
+      latestId.current = null;
+      setReplies(undefined);
+      setOpen(null);
+    }
     void invoke<Reply[]>("replies_list", { path })
       .catch(() => [])
       .then((list) => {
         if (!alive) return;
+        const prevLatest = latestId.current;
+        latestId.current = list[0]?.id ?? null;
         setReplies(list);
         setNow(Date.now());
-        // 有新回覆就展開最新那則
-        setOpen(list[0]?.id ?? null);
+        setOpen((prevOpen) => nextOpenReply(prevOpen, prevLatest, list));
       });
     return () => {
       alive = false;
     };
   }, [path, signal]);
+
+  const hasReplies = (replies?.length ?? 0) > 0;
+  useEffect(() => {
+    if (!hasReplies) return;
+    const timer = window.setInterval(() => {
+      if (!document.hidden) setNow(Date.now());
+    }, TIME_TICK_MS);
+    return () => window.clearInterval(timer);
+  }, [hasReplies]);
+
+  const excerpts = useMemo(
+    () => (replies ? Object.fromEntries(replies.map((r) => [r.id, replyExcerpt(r.text)])) : {}),
+    [replies],
+  );
 
   if (replies === undefined) return null;
   if (replies.length === 0) {
@@ -52,7 +77,7 @@ export function ReplyPanel({
       {replies.map((r) => {
         const expanded = open === r.id;
         return (
-          <li key={r.id} className="rounded-md border border-deck-border/60">
+          <li key={r.id} className="min-w-0 rounded-md border border-deck-border/60">
             <button
               type="button"
               onClick={() => setOpen(expanded ? null : r.id)}
@@ -65,11 +90,11 @@ export function ReplyPanel({
                 <span title={new Date(r.at).toLocaleString()}>{relativeTime(r.at, now)}</span>
               </span>
               {!expanded && (
-                <span className="mt-0.5 line-clamp-2 text-deck-text">{replyExcerpt(r.text)}</span>
+                <span className="mt-0.5 line-clamp-2 text-deck-text">{excerpts[r.id]}</span>
               )}
             </button>
             {expanded && (
-              <div className="border-t border-deck-border/60 px-2.5 py-2 select-text">
+              <div className="min-w-0 border-t border-deck-border/60 px-2.5 py-2 select-text">
                 <MarkdownView content={r.text} light={light} />
               </div>
             )}

@@ -22,6 +22,16 @@ export function normalizePath(path: string): string {
   return path;
 }
 
+/** 去掉專案根目錄前綴以顯示相對路徑；Windows 上一樣忽略斜線方向與大小寫。 */
+export function relativeCollisionPath(filePath: string, basePath: string): string {
+  const prefix = `${normalizePath(basePath).replace(/\/+$/, "")}/`;
+  const normFile = normalizePath(filePath);
+  if (!normFile.startsWith(prefix)) return filePath;
+  return normFile.length === filePath.length
+    ? filePath.slice(prefix.length)
+    : normFile.slice(prefix.length);
+}
+
 /** 每個分頁最近改過的檔案：正規化路徑 → 顯示用的原始路徑。失敗的修改不算。 */
 function recentEdits(state: ActivityState, since: number): Map<string, string> {
   const edits = new Map<string, string>();

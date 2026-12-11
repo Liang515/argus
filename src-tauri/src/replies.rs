@@ -8,17 +8,22 @@
 use std::fs;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+/// 分頁開啟時的專案目錄（PTY 寫進環境變數）：在子目錄啟動 agent 時仍歸到這個專案。
+pub const PROJECT_ENV: &str = "ARGUS_PROJECT";
 /// 每個專案保留幾則。
 pub const MAX_REPLIES: usize = 20;
 /// 一則回覆最多存多少位元組，超過就截斷。
 pub const MAX_REPLY_BYTES: usize = 64 * 1024;
 /// 沒有 `last_assistant_message` 時從對話紀錄找，只讀檔案最後這一段。
 const TRANSCRIPT_TAIL: u64 = 4 * 1024 * 1024;
+
+static NEXT_SEQ: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct Reply {
@@ -84,7 +89,7 @@ fn last_assistant_in_transcript(path: &Path) -> Option<String> {
         file.seek(SeekFrom::Start(len - TRANSCRIPT_TAIL)).ok()?;
     }
     let mut buf = Vec::new();
-    file.read_to_end(&mut buf).ok()?;
+    file.take(TRANSCRIPT_TAIL).read_to_end(&mut buf).ok()?;
     let text = String::from_utf8_lossy(&buf);
     text.lines().rev().find_map(|line| {
         let v: Value = serde_json::from_str(line).ok()?;
@@ -110,14 +115,22 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-/// 從 Stop hook 的原始資料存一則回覆，回傳存檔 id；不是 Stop、沒有回覆內容或存不了就是 None。
-pub fn record_from_payload(dir: &Path, payload: &str) -> Option<String> {
-    let v: Value = serde_json::from_str(payload).ok()?;
+fn next_id(at: u64) -> String {
+    let seq = NEXT_SEQ.fetch_add(1, Ordering::Relaxed);
+    format!("{at:x}-{:x}-{seq:x}", std::process::id())
+}
+
+/// 從已解析的 Stop hook 資料存一則回覆，回傳存檔 id；不是 Stop、沒有回覆內容或存不了就是 None。
+/// `project_override` 是分頁開啟時的專案路徑（[`PROJECT_ENV`]），優先使用它讓在子目錄執行的 agent
+/// 仍歸到同一個分頁的專案。
+pub fn record_from_value(dir: &Path, v: &Value, project_override: Option<&str>) -> Option<String> {
     // 目前只有 Claude Code 的 Stop 帶得到回覆（agy 用 camelCase 的 hookEventName）
     if v.get("hook_event_name").and_then(Value::as_str) != Some("Stop") {
         return None;
     }
-    let cwd = v.get("cwd").and_then(Value::as_str)?;
+    let project = project_override
+        .filter(|p| !p.trim().is_empty())
+        .or_else(|| v.get("cwd").and_then(Value::as_str))?;
     let text = v
         .get("last_assistant_message")
         .and_then(Value::as_str)
@@ -129,7 +142,7 @@ pub fn record_from_payload(dir: &Path, payload: &str) -> Option<String> {
         })?;
     let at = now_ms();
     let reply = Reply {
-        id: format!("{at:x}"),
+        id: next_id(at),
         at,
         agent: "claude".into(),
         session: v
@@ -138,8 +151,14 @@ pub fn record_from_payload(dir: &Path, payload: &str) -> Option<String> {
             .map(str::to_string),
         text: clip_bytes(text.trim(), MAX_REPLY_BYTES),
     };
-    append(dir, cwd, &reply).ok()?;
+    append(dir, project, &reply).ok()?;
     Some(reply.id)
+}
+
+#[cfg(test)]
+pub fn record_from_payload(dir: &Path, payload: &str) -> Option<String> {
+    let v: Value = serde_json::from_str(payload).ok()?;
+    record_from_value(dir, &v, None)
 }
 
 fn read_all(file: &Path) -> Vec<Reply> {
@@ -152,10 +171,13 @@ fn read_all(file: &Path) -> Vec<Reply> {
         .unwrap_or_default()
 }
 
-/// 加到檔尾，只留最後 [`MAX_REPLIES`] 則。先寫暫存檔再改名，前端不會讀到寫一半的檔案。
+/// 加到檔尾，只留最後 [`MAX_REPLIES`] 則。
+/// 先拿專案鎖再讀改寫，避免同專案多個分頁同時結束互相覆蓋；先寫暫存檔再改名，前端不會讀到寫一半的檔案。
 fn append(dir: &Path, project: &str, reply: &Reply) -> io::Result<()> {
     create_private_dir(dir)?;
     let file = file_for(dir, project);
+    let lock_file = open_lock(&file.with_extension("lock"))?;
+    lock_file.lock()?;
     let mut all = read_all(&file);
     all.push(reply.clone());
     let skip = all.len().saturating_sub(MAX_REPLIES);
@@ -164,9 +186,34 @@ fn append(dir: &Path, project: &str, reply: &Reply) -> io::Result<()> {
         out.push_str(&serde_json::to_string(r).map_err(io::Error::other)?);
         out.push('\n');
     }
-    let tmp = file.with_extension(format!("tmp{}", std::process::id()));
-    write_private(&tmp, &out)?;
-    fs::rename(&tmp, &file)
+    let tmp = file.with_extension(format!("tmp-{}", reply.id));
+    if let Err(err) = write_private(&tmp, &out).and_then(|()| fs::rename(&tmp, &file)) {
+        let _ = fs::remove_file(&tmp);
+        return Err(err);
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn open_lock(path: &Path) -> io::Result<fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(path)
+}
+
+#[cfg(not(unix))]
+fn open_lock(path: &Path) -> io::Result<fs::File> {
+    fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)
 }
 
 #[cfg(unix)]
@@ -236,8 +283,8 @@ mod tests {
         let project = tempfile::tempdir().unwrap();
         let store = dir.path().join("replies");
         let a = record_from_payload(&store, &stop(project.path(), json!("第一則"))).unwrap();
-        std::thread::sleep(std::time::Duration::from_millis(2));
         let b = record_from_payload(&store, &stop(project.path(), json!("第二則"))).unwrap();
+        assert_ne!(a, b);
         let listed = list(&store, &project.path().to_string_lossy());
         assert_eq!(
             listed.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
@@ -246,6 +293,42 @@ mod tests {
         assert_eq!(listed[0].text, "第二則");
         assert_eq!(listed[0].agent, "claude");
         assert_eq!(listed[0].session.as_deref(), Some("s1"));
+    }
+
+    #[test]
+    fn project_override_groups_subdir_replies_with_tab_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = tempfile::tempdir().unwrap();
+        let subdir = project.path().join("packages").join("app");
+        fs::create_dir_all(&subdir).unwrap();
+        let v: Value = serde_json::from_str(&stop(&subdir, json!("從子目錄回覆"))).unwrap();
+        record_from_value(dir.path(), &v, Some(&project.path().to_string_lossy())).unwrap();
+        let listed = list(dir.path(), &project.path().to_string_lossy());
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].text, "從子目錄回覆");
+        assert!(list(dir.path(), &subdir.to_string_lossy()).is_empty());
+    }
+
+    #[test]
+    fn concurrent_appends_do_not_drop_replies_or_collide_ids() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = tempfile::tempdir().unwrap();
+        let store = dir.path().to_path_buf();
+        let proj = project.path().to_path_buf();
+        let handles: Vec<_> = (0..8)
+            .map(|i| {
+                let store = store.clone();
+                let proj = proj.clone();
+                std::thread::spawn(move || {
+                    record_from_payload(&store, &stop(&proj, json!(format!("reply-{i}")))).unwrap()
+                })
+            })
+            .collect();
+        let ids: std::collections::HashSet<_> =
+            handles.into_iter().map(|h| h.join().unwrap()).collect();
+        assert_eq!(ids.len(), 8);
+        let listed = list(&store, &proj.to_string_lossy());
+        assert_eq!(listed.len(), 8);
     }
 
     #[test]

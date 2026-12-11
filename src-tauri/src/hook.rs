@@ -41,7 +41,7 @@ fn classify<'a>(state: &'a str, payload: &str) -> &'a str {
 /// 正式程式改用 [`osc_messages_with`]，這個只留給測試。
 #[cfg(test)]
 pub fn osc_messages(state: &str, agent: Option<&str>, payload: &str) -> Vec<String> {
-    osc_messages_with(state, agent, payload, None)
+    osc_messages_with(state, agent, payload, None, None)
 }
 
 /// 同 [`osc_messages`]，回覆結束時另外把完整回覆存到 `replies_dir`（見 replies.rs）。
@@ -50,13 +50,14 @@ pub fn osc_messages_with(
     agent: Option<&str>,
     payload: &str,
     replies_dir: Option<&std::path::Path>,
+    project: Option<&str>,
 ) -> Vec<String> {
     let state = classify(state, payload);
     let mut out = vec![match agent {
         Some(agent) => format!("argus;{state};{agent}"),
         None => format!("argus;{state}"),
     }];
-    if let Some(event) = activity::summarize_and_record(payload, replies_dir)
+    if let Some(event) = activity::summarize_and_record(payload, replies_dir, project)
         && let Ok(json) = serde_json::to_string(&event)
     {
         out.push(format!("argus-activity;{json}"));
@@ -93,6 +94,7 @@ pub fn hook_main(args: &[String]) {
     if let Some((state, agent)) = parsed
         && let (Ok(pipe), Ok(id)) = (std::env::var(PIPE_ENV), std::env::var(TAB_ENV))
     {
+        let project = std::env::var(crate::replies::PROJECT_ENV).ok();
         let message = HookMessage {
             id,
             osc: osc_messages_with(
@@ -100,6 +102,7 @@ pub fn hook_main(args: &[String]) {
                 agent,
                 &payload,
                 crate::replies::default_dir().as_deref(),
+                project.as_deref(),
             ),
         };
         if let Ok(bytes) = serde_json::to_vec(&message) {

@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { type ActivityEvent, type ActivityState, applyActivity, EMPTY_ACTIVITY } from "./activity";
-import { COLLISION_WINDOW_MS, findCollisions, normalizePath } from "./collision";
+import {
+  COLLISION_WINDOW_MS,
+  findCollisions,
+  normalizePath,
+  relativeCollisionPath,
+} from "./collision";
 
 const run = (events: [number, ActivityEvent][]): ActivityState =>
   events.reduce((s, [at, e]) => applyActivity(s, e, at), EMPTY_ACTIVITY);
@@ -100,5 +105,15 @@ describe("findCollisions", () => {
       NOW,
     );
     expect(Object.keys(result).sort()).toEqual(["a", "b"]);
+  });
+
+  it("去掉專案前綴時相容 Windows 反斜線與大小寫", () => {
+    expect(relativeCollisionPath("/Users/x/repo/src/App.tsx", "/Users/x/repo")).toBe("src/App.tsx");
+    expect(relativeCollisionPath("/Users/x/repo/src/App.tsx", "/Users/x/repo/")).toBe(
+      "src/App.tsx",
+    );
+    expect(relativeCollisionPath("C:\\Repo\\src\\App.tsx", "C:\\Repo")).toBe("src\\App.tsx");
+    expect(relativeCollisionPath("c:/repo/Src/App.tsx", "C:\\Repo\\")).toBe("Src/App.tsx");
+    expect(relativeCollisionPath("C:\\Repo2\\a.ts", "C:\\Repo")).toBe("C:\\Repo2\\a.ts");
   });
 });

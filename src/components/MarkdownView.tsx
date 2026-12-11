@@ -7,7 +7,7 @@ import { t } from "../lib/i18n";
 export function MarkdownView({ content, light }: { content: string; light: boolean }) {
   return (
     <article
-      className={`prose prose-sm ${light ? "" : "prose-invert"} max-w-none prose-headings:mb-2 prose-headings:mt-4 prose-p:my-1.5 prose-pre:bg-deck-bg prose-code:before:content-none prose-code:after:content-none`}
+      className={`prose prose-sm ${light ? "" : "prose-invert"} min-w-0 max-w-none break-words prose-headings:mb-2 prose-headings:mt-4 prose-p:my-1.5 prose-pre:bg-deck-bg prose-code:before:content-none prose-code:after:content-none`}
     >
       <Markdown
         remarkPlugins={[remarkGfm]}
@@ -22,6 +22,12 @@ export function MarkdownView({ content, light }: { content: string; light: boole
             >
               {children}
             </a>
+          ),
+          // 窄側欄裡的寬表格自己橫向捲動，不把整份清單撐開
+          table: ({ children }) => (
+            <div className="my-2 overflow-x-auto">
+              <table>{children}</table>
+            </div>
           ),
           // 本機相對路徑的圖片在 webview 讀不到，只顯示替代文字
           img: ({ alt }) => (
