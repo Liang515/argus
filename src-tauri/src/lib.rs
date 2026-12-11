@@ -167,6 +167,11 @@ pub fn hook_main(args: &[String]) {
     hook::hook_main(args);
 }
 
+/// `argus --hook-codex`：macOS 的 Codex `notify` 輔助工具（見 hook.rs）。
+pub fn hook_codex_main() {
+    hook::hook_codex_main();
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[cfg(windows)]

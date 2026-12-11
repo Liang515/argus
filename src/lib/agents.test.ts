@@ -15,7 +15,7 @@ describe("buttonMode", () => {
     expect(buttonMode("off", "claude")).toBe("launch");
     expect(buttonMode("off", "agy")).toBe("launch");
   });
-  it("Claude 與 Antigravity 閒置時才能在對話裡操作，Codex 沒有狀態 hook 不支援", () => {
+  it("Claude、Antigravity、Codex 閒置或完成時可在對話裡操作，執行中或等確認時算忙碌", () => {
     expect(buttonMode("idle", "claude")).toBe("session");
     expect(buttonMode("done", "claude")).toBe("session");
     expect(buttonMode("running", "claude")).toBe("busy");
@@ -23,7 +23,8 @@ describe("buttonMode", () => {
     expect(buttonMode("idle", "agy")).toBe("session");
     expect(buttonMode("done", "agy")).toBe("session");
     expect(buttonMode("running", "agy")).toBe("busy");
-    expect(buttonMode("done", "codex")).toBe("busy");
+    expect(buttonMode("done", "codex")).toBe("session");
+    expect(buttonMode("running", "codex")).toBe("busy");
   });
 });
 
@@ -46,7 +47,7 @@ describe("agentStep", () => {
       command: "claude --resume",
     });
   });
-  it("Claude 與 Antigravity 閒置時用斜線指令", () => {
+  it("Claude、Antigravity、Codex 閒置或完成時用斜線指令", () => {
     expect(agentStep("done", "claude", true, "new", undefined, "agy")).toEqual({
       kind: "agent",
       command: "/clear",
@@ -60,6 +61,14 @@ describe("agentStep", () => {
       command: "/clear",
     });
     expect(agentStep("idle", "agy", true, "resume", undefined, "claude")).toEqual({
+      kind: "agent",
+      command: "/resume",
+    });
+    expect(agentStep("done", "codex", true, "new", undefined, "codex")).toEqual({
+      kind: "agent",
+      command: "/new",
+    });
+    expect(agentStep("done", "codex", true, "resume", undefined, "codex")).toEqual({
       kind: "agent",
       command: "/resume",
     });
@@ -82,12 +91,14 @@ describe("agentStep", () => {
       command: "codex resume",
     });
   });
-  it("沒選 agent 時，執行中或無對話內操作的 agent 開著就不打字", () => {
+  it("沒選 agent 時，執行中或未亮燈但前景被占用就不打字", () => {
     expect(agentStep("running", "claude", true, "new", undefined, "claude")).toEqual({
       kind: "wait",
     });
     expect(agentStep("running", "agy", true, "new", undefined, "agy")).toEqual({ kind: "wait" });
-    expect(agentStep("done", "codex", true, "new", undefined, "codex")).toEqual({ kind: "wait" });
+    expect(agentStep("running", "codex", true, "new", undefined, "codex")).toEqual({
+      kind: "wait",
+    });
     expect(agentStep("off", "claude", true, "new", undefined, "claude")).toEqual({ kind: "wait" });
   });
 });

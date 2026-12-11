@@ -157,7 +157,7 @@ function AgentButtonsInner({
   }
 
   if (mode === "busy") {
-    // agent 正在工作，或是不支援對話內按鈕操作的 agent（例如 Codex）
+    // agent 正在工作或等待確認，或不支援對話內按鈕操作
     return (
       <div className="flex shrink-0 items-center">
         <span className="flex h-7 items-center px-2.5 text-[12px] text-deck-muted">

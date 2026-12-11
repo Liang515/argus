@@ -13,7 +13,7 @@ export const AGENTS: Record<
     label: string;
     start: string;
     resume: string;
-    /** 對話閒置時右上角「新對話／切換對話」送出的斜線指令；沒有代表不支援（例如無狀態 hook 的 Codex） */
+    /** 對話閒置時右上角「新對話／切換對話」送出的斜線指令；沒有代表不支援 */
     inSession?: { newChat: string; switchChat: string };
     /** 官方安裝說明頁 */
     install: string;
@@ -45,6 +45,7 @@ export const AGENTS: Record<
     label: "Codex",
     start: "codex",
     resume: "codex resume",
+    inSession: { newChat: "/new", switchChat: "/resume" },
     install: "https://developers.openai.com/codex/cli/",
     installCommand: isMac
       ? "curl -fsSL https://chatgpt.com/codex/install.sh | sh"
@@ -65,8 +66,8 @@ export function preferredAgent(tabAgent: string | undefined, installed: AgentId[
 /**
  * 分頁列右側按鈕的模式：
  * - launch：沒有 agent 在跑，可以啟動或接續
- * - session：支援對話內操作的 agent（Claude、Antigravity）開著且閒置，可以新對話／切換對話
- * - busy：agent 正在工作，或是不支援對話內操作的 agent（例如沒有狀態 hook 的 Codex）
+ * - session：支援對話內操作的 agent（Claude、Antigravity、Codex）開著且閒置／完成，可以新對話／切換對話
+ * - busy：agent 正在工作或等待確認，或不支援對話內操作
  */
 export type ButtonMode = "launch" | "session" | "busy";
 

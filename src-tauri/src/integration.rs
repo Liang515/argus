@@ -18,10 +18,15 @@ use std::path::{Path, PathBuf};
 
 use serde_json::json;
 
+/// Codex `notify` 覆寫參數的環境變數名稱（`codex -c "$ARGUS_CODEX_NOTIFY"`）。
+pub const CODEX_NOTIFY_ENV: &str = "ARGUS_CODEX_NOTIFY";
+
 /// 分頁裡 shell 需要的整合資訊。
 pub struct Integration {
     pub hooks_file: PathBuf,
     pub zsh_dir: PathBuf,
+    /// `codex -c` 用的 `notify=[...]` TOML 覆寫（不改寫 `~/.codex/config.toml`）
+    pub codex_notify: String,
     /// Windows：hook 回報狀態用的 named pipe（見 [`crate::hook`]）
     pub pipe: Option<String>,
 }
@@ -88,6 +93,60 @@ wait "$writer"
 kill "$watchdog" 2>/dev/null
 exit 0
 "#;
+
+const CODEX_NOTIFY_SCRIPT: &str = r#"#!/bin/sh
+# Argus：把 Codex 完成通知與回覆寫回所屬分頁（由 Argus 自動產生，請勿手動修改）
+# Codex 把 JSON 當成命令列參數傳進來（不是 stdin）。
+[ -n "$ARGUS_TTY" ] || exit 0
+payload="$1"
+[ -n "$payload" ] || exit 0
+__ARGUS_TARGET__
+osc=""
+argus_bin=__ARGUS_BIN__
+if [ -x "$argus_bin" ]; then
+  lines=$(printf '%s' "$payload" | "$argus_bin" --hook-codex 2>/dev/null)
+  if [ -n "$lines" ]; then
+    # 停用萬用字元展開，避免使用者指令裡的 *、?、[...] 被展開成檔名
+    set -f
+    IFS='
+'
+    for line in $lines; do
+      [ -n "$line" ] && osc="$osc$(printf '\033]7777;%s\007' "$line")"
+    done
+    set +f
+  fi
+else
+  case "$payload" in
+    *'"agent-turn-complete"'*) osc=$(printf '\033]7777;argus;done;codex\007') ;;
+  esac
+fi
+[ -n "$osc" ] || exit 0
+# 寫入最多等 1 秒：終端機卡住時放棄這次燈號，不拖住 Codex
+printf '%s' "$osc" > "$target" 2>/dev/null &
+writer=$!
+( sleep 1; kill "$writer" 2>/dev/null ) > /dev/null 2>&1 &
+watchdog=$!
+wait "$writer"
+kill "$watchdog" 2>/dev/null
+exit 0
+"#;
+
+/// 產生給 `codex -c` 用的 TOML 設定覆寫（`notify=[...]`）。
+/// 優先用 TOML 單引號字面字串（`'...'`），不含雙引號也不必跳脫反斜線，
+/// Windows PowerShell 5.1 傳給外部程式時才不會吃掉雙引號；項目含 `'` 或控制字元時改用雙引號。
+pub fn codex_notify_override(argv: &[&str]) -> String {
+    let items: Vec<String> = argv
+        .iter()
+        .map(|s| {
+            if s.chars().any(|c| c == '\'' || c < ' ' || c == '\x7f') {
+                serde_json::to_string(s).unwrap_or_default()
+            } else {
+                format!("'{s}'")
+            }
+        })
+        .collect();
+    format!("notify=[{}]", items.join(","))
+}
 
 /// agy（Antigravity CLI）的狀態回報外掛，放在 `~/.gemini/config/plugins/argus/`。
 /// agy 沒有「等待確認」事件，只回報 待命／執行中／完成。hook 必須在 stdout 回 JSON。
@@ -235,6 +294,16 @@ esac
 # 使用者若有 alias claude=…，`claude()` 會被 alias 展開而定義失敗，hook 就默默沒套上
 unalias claude 2>/dev/null
 function claude {{ command claude --settings "$ARGUS_HOOKS" "$@"; }}
+
+# 在 Argus 裡執行 codex 時自動帶上完成通知（不改寫 ~/.codex/config.toml）
+unalias codex 2>/dev/null
+function codex {{
+  if [[ -n "$ARGUS_CODEX_NOTIFY" ]]; then
+    command codex -c "$ARGUS_CODEX_NOTIFY" "$@"
+  else
+    command codex "$@"
+  fi
+}}
 "#,
         zsh_passthrough(".zshrc")
     );
@@ -362,6 +431,13 @@ pub fn install_with_bin(dir: &Path, argus_bin: Option<&Path>) -> io::Result<Inte
     let hook_script = dir.join("hook.sh");
     fs::write(&hook_script, hook_script_with(HOOK_SCRIPT, argus_bin))?;
 
+    let codex_notify_script = dir.join("codex-notify.sh");
+    fs::write(
+        &codex_notify_script,
+        hook_script_with(CODEX_NOTIFY_SCRIPT, argus_bin),
+    )?;
+    let codex_notify = codex_notify_override(&["sh", &codex_notify_script.to_string_lossy()]);
+
     let hooks_file = dir.join("hooks.json");
     fs::write(
         &hooks_file,
@@ -374,11 +450,12 @@ pub fn install_with_bin(dir: &Path, argus_bin: Option<&Path>) -> io::Result<Inte
     Ok(Integration {
         hooks_file,
         zsh_dir,
+        codex_notify,
         pipe: None,
     })
 }
 
-/// Windows：hooks.json 指向 argus.exe，agy 外掛也改呼叫 argus.exe。
+/// Windows：hooks.json 指向 argus.exe，agy 外掛與 Codex notify 也改呼叫 argus.exe。
 #[cfg(windows)]
 pub fn install(pipe: String) -> io::Result<Integration> {
     let home =
@@ -388,9 +465,10 @@ pub fn install(pipe: String) -> io::Result<Integration> {
     let dir = home.join(".argus");
     fs::create_dir_all(&dir)?;
     let short = crate::sys::short_path(&exe);
+    let short_str = short.to_string_lossy();
     if let Err(e) = install_agy_plugin_exe(
         &home.join(".gemini").join("config"),
-        &portable_exe(&short.to_string_lossy()),
+        &portable_exe(&short_str),
     ) {
         eprintln!("agy 狀態外掛安裝失敗：{e}");
     }
@@ -399,9 +477,11 @@ pub fn install(pipe: String) -> io::Result<Integration> {
         &hooks_file,
         serde_json::to_string_pretty(&exec_hooks_settings(&exe))?,
     )?;
+    let codex_notify = codex_notify_override(&[&short_str, "--hook", "codex"]);
     Ok(Integration {
         hooks_file,
         zsh_dir: dir.join("zsh"),
+        codex_notify,
         pipe: Some(pipe),
     })
 }
@@ -472,6 +552,23 @@ mod portable_tests {
             r"C:\a\argus.exe --hook running agy"
         );
         assert!(!plugin.join("argus-hook.sh").exists());
+    }
+
+    #[test]
+    fn codex_notify_override_formats_valid_toml_without_quotes_when_possible() {
+        assert_eq!(
+            codex_notify_override(&["sh", "/Users/a/.argus/codex-notify.sh"]),
+            "notify=['sh','/Users/a/.argus/codex-notify.sh']"
+        );
+        assert_eq!(
+            codex_notify_override(&[r"C:\Program Files\Argus\argus.exe", "--hook", "codex"]),
+            r"notify=['C:\Program Files\Argus\argus.exe','--hook','codex']"
+        );
+        // 含單引號的路徑改用雙引號基本字串
+        assert_eq!(
+            codex_notify_override(&["sh", "/Users/o'neil/.argus/codex-notify.sh"]),
+            r#"notify=['sh',"/Users/o'neil/.argus/codex-notify.sh"]"#
+        );
     }
 }
 
@@ -933,6 +1030,108 @@ mod tests {
         assert!(
             start.elapsed() < Duration::from_secs(4),
             "子行程沒有自己結束"
+        );
+    }
+
+    #[test]
+    fn codex_notify_script_writes_all_osc_lines_without_globbing() {
+        let dir = tempfile::tempdir().unwrap();
+        // 假的 Argus 執行檔：印出帶萬用字元的 prompt 摘要與 done/stop
+        let fake_bin = dir.path().join("argus");
+        fs::write(
+            &fake_bin,
+            "#!/bin/sh\ncat > /dev/null\nprintf 'argus;running;codex\\nargus-activity;{\"k\":\"prompt\",\"text\":\"fix *.ts [a]\"}\\nargus;done;codex\\nargus-activity;{\"k\":\"stop\",\"reply\":\"r1\"}\\n'\n",
+        )
+        .unwrap();
+        fs::set_permissions(
+            &fake_bin,
+            std::os::unix::fs::PermissionsExt::from_mode(0o755),
+        )
+        .unwrap();
+        install_with_bin(dir.path(), Some(&fake_bin)).unwrap();
+
+        let tty = dir.path().join("codex-tty");
+        fs::write(&tty, "").unwrap();
+        let status = Command::new("sh")
+            .arg(dir.path().join("codex-notify.sh"))
+            .arg(r#"{"type":"agent-turn-complete","last-assistant-message":"ok"}"#)
+            .env("ARGUS_TTY", &tty)
+            .env("ARGUS_NO_TTY_LOOKUP", "1")
+            .stdin(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        assert!(status.success());
+        assert_eq!(
+            fs::read_to_string(&tty).unwrap(),
+            "\x1b]7777;argus;running;codex\x07\x1b]7777;argus-activity;{\"k\":\"prompt\",\"text\":\"fix *.ts [a]\"}\x07\x1b]7777;argus;done;codex\x07\x1b]7777;argus-activity;{\"k\":\"stop\",\"reply\":\"r1\"}\x07"
+        );
+
+        // 沒給 Argus 執行檔時，只對 agent-turn-complete 送 done
+        let fallback = tempfile::tempdir().unwrap();
+        install_to(fallback.path()).unwrap();
+        let tty2 = fallback.path().join("tty");
+        fs::write(&tty2, "").unwrap();
+        let st = Command::new("sh")
+            .arg(fallback.path().join("codex-notify.sh"))
+            .arg(r#"{"type":"agent-turn-complete"}"#)
+            .env("ARGUS_TTY", &tty2)
+            .env("ARGUS_NO_TTY_LOOKUP", "1")
+            .stdin(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        assert!(st.success());
+        assert_eq!(
+            fs::read_to_string(&tty2).unwrap(),
+            "\x1b]7777;argus;done;codex\x07"
+        );
+
+        // 阻塞寫入不會卡住 Codex
+        assert_returns_quickly_when_tty_blocks(
+            &fallback.path().join("codex-notify.sh"),
+            &[r#"{"type":"agent-turn-complete"}"#],
+        );
+    }
+
+    #[test]
+    fn zsh_wrapper_defines_codex_function_with_notify_override() {
+        if !Path::new("/bin/zsh").exists() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let integration = install_to(&dir.path().join("argus")).unwrap();
+        let user_home = dir.path().join("home");
+        let fake_bin = dir.path().join("bin");
+        fs::create_dir_all(&user_home).unwrap();
+        fs::create_dir_all(&fake_bin).unwrap();
+        let fake_codex = fake_bin.join("codex");
+        fs::write(
+            &fake_codex,
+            "#!/bin/sh\nfor a in \"$@\"; do printf '%s|' \"$a\"; done\n",
+        )
+        .unwrap();
+        fs::set_permissions(
+            &fake_codex,
+            std::os::unix::fs::PermissionsExt::from_mode(0o755),
+        )
+        .unwrap();
+        fs::write(user_home.join(".zshrc"), "alias codex='echo from-alias'\n").unwrap();
+
+        let out = Command::new("/bin/zsh")
+            .args(["-l", "-i", "-c"])
+            .arg(r#"codex resume --last"#)
+            .env_clear()
+            .env("HOME", &user_home)
+            .env("PATH", format!("{}:/usr/bin:/bin", fake_bin.display()))
+            .env("ZDOTDIR", &integration.zsh_dir)
+            .env("ARGUS_HOOKS", &integration.hooks_file)
+            .env(CODEX_NOTIFY_ENV, &integration.codex_notify)
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(
+            stdout.trim(),
+            format!("-c|{}|resume|--last|", integration.codex_notify),
+            "{stdout}"
         );
     }
 }
