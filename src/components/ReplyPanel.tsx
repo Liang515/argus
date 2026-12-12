@@ -1,11 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
-import { ChevronDown, CornerUpLeft, SendHorizontal } from "lucide-react";
+import { ChevronDown, CornerUpLeft, Plus, SendHorizontal } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AGENTS, type AgentId } from "../lib/agents";
 import { t, translateError } from "../lib/i18n";
 import { relativeTime } from "../lib/recap";
 import { nextOpenReply, type Reply, replyExcerpt } from "../lib/replies";
-import type { ReviewMode, ReviewTarget } from "../lib/review";
+import type { ReviewDestination, ReviewTarget } from "../lib/review";
 import { MarkdownView } from "./MarkdownView";
 import { StatusDot } from "./TabBar";
 
@@ -23,6 +23,7 @@ export function ReplyPanel({
   signal,
   light,
   reviewTargets,
+  reviewNewAgents,
   onSendReview,
 }: {
   path: string;
@@ -31,7 +32,9 @@ export function ReplyPanel({
   light: boolean;
   /** 可送去審查的其他分頁（已排序，原分頁與同專案在前） */
   reviewTargets: ReviewTarget[];
-  onSendReview: (reply: Reply, targetId: string, mode: ReviewMode) => Promise<void>;
+  /** 能開新分頁來審查的 agent（有安裝且能判斷就緒） */
+  reviewNewAgents: AgentId[];
+  onSendReview: (reply: Reply, dest: ReviewDestination) => Promise<void>;
 }) {
   // undefined：載入中
   const [replies, setReplies] = useState<Reply[] | undefined>(undefined);
@@ -106,7 +109,12 @@ export function ReplyPanel({
             {expanded && (
               <div className="min-w-0 border-t border-deck-border/60 px-2.5 py-2 select-text">
                 <div className="mb-2 flex items-center justify-between gap-2 select-none">
-                  <ReviewMenuButton reply={r} targets={reviewTargets} onSend={onSendReview} />
+                  <ReviewMenuButton
+                    reply={r}
+                    targets={reviewTargets}
+                    newAgents={reviewNewAgents}
+                    onSend={onSendReview}
+                  />
                 </div>
                 <MarkdownView content={r.text} light={light} />
               </div>
@@ -122,11 +130,13 @@ export function ReplyPanel({
 function ReviewMenuButton({
   reply,
   targets,
+  newAgents,
   onSend,
 }: {
   reply: Reply;
   targets: ReviewTarget[];
-  onSend: (reply: Reply, targetId: string, mode: ReviewMode) => Promise<void>;
+  newAgents: AgentId[];
+  onSend: (reply: Reply, dest: ReviewDestination) => Promise<void>;
 }) {
   const [menuPos, setMenuPos] = useState<{ top?: number; bottom?: number; left: number } | null>(
     null,
@@ -180,18 +190,20 @@ function ReviewMenuButton({
     }
   };
 
-  const pick = async (target: ReviewTarget) => {
+  const send = async (dest: ReviewDestination) => {
     setMenuPos(null);
     setError(null);
     setSending(true);
     try {
-      await onSend(reply, target.tab.id, target.isOrigin ? "feedback" : "review");
+      await onSend(reply, dest);
     } catch (err) {
       setError(t("reply.reviewFailed", { err: translateError(err) }));
     } finally {
       setSending(false);
     }
   };
+  const pick = (target: ReviewTarget) =>
+    send({ kind: "tab", tabId: target.tab.id, mode: target.isOrigin ? "feedback" : "review" });
 
   const origin = targets[0]?.isOrigin ? targets[0] : null;
   const rest = origin ? targets.slice(1) : targets;
@@ -228,9 +240,10 @@ function ReviewMenuButton({
           }}
           className="fixed z-40 max-h-[60vh] overflow-y-auto rounded-lg border border-deck-border bg-deck-panel p-1 shadow-xl"
         >
-          {targets.length === 0 ? (
+          {targets.length === 0 && (
             <p className="px-2.5 py-2 text-[11.5px] text-deck-muted">{t("reply.reviewNoTabs")}</p>
-          ) : (
+          )}
+          {targets.length > 0 && (
             <>
               {origin && (
                 <>
@@ -266,10 +279,36 @@ function ReviewMenuButton({
                   ))}
                 </>
               )}
-              <p className="mt-1 border-t border-deck-border/60 px-2.5 pt-1.5 pb-1 text-[11px] text-deck-muted">
-                {t("reply.reviewFooter")}
-              </p>
             </>
+          )}
+          {newAgents.length > 0 && (
+            <>
+              {targets.length > 0 && <div className="my-1 border-t border-deck-border/70" />}
+              <p className="flex items-center gap-1 px-2.5 pt-1 pb-0.5 text-[11px] text-deck-muted">
+                <Plus size={11} />
+                {t("reply.reviewNewTab")}
+              </p>
+              {newAgents.map((agent) => (
+                <button
+                  key={agent}
+                  type="button"
+                  role="menuitem"
+                  title={t("reply.reviewNewTitle", { agent: agentLabel(agent) })}
+                  onClick={() => void send({ kind: "new", agent })}
+                  className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[12px] text-deck-text hover:bg-deck-hover"
+                >
+                  <span className="h-2 w-2 shrink-0" />
+                  <span className="min-w-0 flex-1 truncate">
+                    {t("reply.reviewNewWith", { agent: agentLabel(agent) })}
+                  </span>
+                </button>
+              ))}
+            </>
+          )}
+          {(targets.length > 0 || newAgents.length > 0) && (
+            <p className="mt-1 border-t border-deck-border/60 px-2.5 pt-1.5 pb-1 text-[11px] text-deck-muted">
+              {t("reply.reviewFooter")}
+            </p>
           )}
         </div>
       )}
@@ -289,18 +328,29 @@ function ReviewTargetItem({
       type="button"
       role="menuitem"
       disabled={target.disabled}
-      title={target.tab.path}
+      title={
+        target.offline && !target.disabled
+          ? t("reply.reviewWillLaunchTitle", {
+              path: target.tab.path,
+              agent: agentLabel(target.agent),
+            })
+          : target.tab.path
+      }
       onClick={() => void onPick(target)}
       className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[12px] text-deck-text hover:bg-deck-hover disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent"
     >
-      {target.disabled ? (
+      {target.offline ? (
         <span className="h-2 w-2 shrink-0 rounded-full border border-deck-muted/60" />
       ) : (
         <StatusDot status={target.status} agent={target.agent} active={false} />
       )}
       <span className="min-w-0 flex-1 truncate">{target.label}</span>
       <span className="shrink-0 text-[11px] text-deck-muted">
-        {target.disabled ? t("reply.reviewOffline") : agentLabel(target.agent)}
+        {target.disabled
+          ? t("reply.reviewOffline")
+          : target.offline
+            ? t("reply.reviewWillLaunch", { agent: agentLabel(target.agent) })
+            : agentLabel(target.agent)}
       </span>
     </button>
   );

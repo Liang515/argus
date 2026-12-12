@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { pruneReviewOrigins, rankReviewTargets, reviewPrompt } from "./review";
+import {
+  PENDING_REVIEW_TTL_MS,
+  pendingReviewStep,
+  pruneReviewOrigins,
+  rankReviewTargets,
+  reviewLaunchAgents,
+  reviewPrompt,
+} from "./review";
 import type { Tab } from "./tabs";
 
 const tab = (id: string, path: string, agent?: string): Tab => ({ id, path, agent });
@@ -24,7 +31,10 @@ describe("rankReviewTargets", () => {
     } as const;
     const runningAgents = { t1: "claude", t4: "agy", t5: "codex" } as const;
 
-    const ranked = rankReviewTargets(tabs, current, labels, statuses, runningAgents, "t1");
+    const ranked = rankReviewTargets(tabs, current, labels, statuses, runningAgents, "t1", [
+      "claude",
+      "agy",
+    ]);
     expect(ranked.map((r) => r.tab.id)).toEqual(["t1", "t4", "t3", "t5"]);
     expect(ranked[0]).toMatchObject({
       label: "other",
@@ -43,8 +53,10 @@ describe("rankReviewTargets", () => {
     expect(ranked[2]).toMatchObject({
       label: "argus ②",
       sameProject: true,
-      disabled: true,
+      offline: true,
+      disabled: false,
       status: "off",
+      agent: "claude",
     });
     expect(ranked[3]).toMatchObject({
       label: "other2",
@@ -64,9 +76,77 @@ describe("rankReviewTargets", () => {
       { a: "done", b: "idle" },
       { b: "claude" },
       null,
+      ["claude"],
     );
     expect(ranked).toHaveLength(1);
     expect(ranked[0].sameProject).toBe(true);
+  });
+});
+
+describe("rankReviewTargets：沒有 agent 在跑的分頁", () => {
+  const current = tab("a", "/repo");
+  const statuses = { a: "idle" } as const;
+
+  it("標成分頁的預設 agent，點了會先啟動它", () => {
+    const ranked = rankReviewTargets(
+      [current, tab("b", "/repo", "agy")],
+      current,
+      {},
+      statuses,
+      { b: "claude" },
+      null,
+      ["claude", "agy"],
+    );
+    expect(ranked[0]).toMatchObject({ offline: true, disabled: false, agent: "agy" });
+  });
+
+  it("預設 agent 是 Codex（無法判斷就緒）時停用", () => {
+    const ranked = rankReviewTargets(
+      [current, tab("b", "/repo", "codex")],
+      current,
+      {},
+      statuses,
+      {},
+      null,
+      ["claude", "codex"],
+    );
+    expect(ranked[0]).toMatchObject({ offline: true, disabled: true, agent: "codex" });
+  });
+
+  it("預設 agent 沒安裝時改用第一個有安裝的", () => {
+    const ranked = rankReviewTargets(
+      [current, tab("b", "/repo", "agy")],
+      current,
+      {},
+      statuses,
+      {},
+      null,
+      ["claude"],
+    );
+    expect(ranked[0]).toMatchObject({ disabled: false, agent: "claude" });
+  });
+});
+
+describe("reviewLaunchAgents", () => {
+  it("只列出有安裝且能判斷就緒的 agent，維持安裝清單順序", () => {
+    expect(reviewLaunchAgents(["claude", "agy", "codex"])).toEqual(["claude", "agy"]);
+    expect(reviewLaunchAgents(["agy", "codex"])).toEqual(["agy"]);
+    expect(reviewLaunchAgents(["codex"])).toEqual([]);
+  });
+});
+
+describe("pendingReviewStep", () => {
+  const pending = { prompt: "p", agent: "agy" as const, expiresAt: 1000 + PENDING_REVIEW_TTL_MS };
+
+  it("啟動中（燈號 off 或執行中）先等，目標 agent 亮待命燈才填入", () => {
+    expect(pendingReviewStep(pending, "off", "claude", 1000)).toBe("wait");
+    expect(pendingReviewStep(pending, "running", "agy", 1000)).toBe("wait");
+    expect(pendingReviewStep(pending, "idle", "claude", 1000)).toBe("wait");
+    expect(pendingReviewStep(pending, "idle", "agy", 1000)).toBe("fill");
+  });
+
+  it("超過期限就放棄，不在之後突然填入", () => {
+    expect(pendingReviewStep(pending, "idle", "agy", 1001 + PENDING_REVIEW_TTL_MS)).toBe("drop");
   });
 });
 

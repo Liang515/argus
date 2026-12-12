@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ActivityState } from "../lib/activity";
+import type { AgentId } from "../lib/agents";
 import { keys, lang, type MessageKey, t, translateError } from "../lib/i18n";
 import {
   EDITOR_DOWNLOAD,
@@ -23,7 +24,7 @@ import {
   type ProjectDoc,
 } from "../lib/project";
 import type { Reply } from "../lib/replies";
-import type { ReviewMode, ReviewTarget } from "../lib/review";
+import type { ReviewDestination, ReviewTarget } from "../lib/review";
 import type { ClaudeStatus } from "../lib/status";
 import type { Tab } from "../lib/tabs";
 import { ActivityPanel } from "./ActivityPanel";
@@ -51,7 +52,9 @@ interface Props {
   replySignal: number;
   /** 可送去審查的其他分頁（分頁互審） */
   reviewTargets: ReviewTarget[];
-  onSendReview: (reply: Reply, targetId: string, mode: ReviewMode) => Promise<void>;
+  /** 能開新分頁來審查的 agent */
+  reviewNewAgents: AgentId[];
+  onSendReview: (reply: Reply, dest: ReviewDestination) => Promise<void>;
   /** 背景是淺色（「跟隨終端機」用了白底配色） */
   light: boolean;
   /** 有安裝的編輯器（null：還沒偵測完） */
@@ -71,6 +74,7 @@ export function Sidebar({
   activity,
   replySignal,
   reviewTargets,
+  reviewNewAgents,
   onSendReview,
   light,
   onCollapse,
@@ -190,6 +194,7 @@ export function Sidebar({
           signal={replySignal}
           light={light}
           reviewTargets={reviewTargets}
+          reviewNewAgents={reviewNewAgents}
           onSendReview={onSendReview}
         />
       )}

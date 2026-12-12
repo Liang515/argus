@@ -45,7 +45,16 @@ import {
 } from "./lib/project";
 import { mergeRecaps, noteActivity, noteStatus, type ProjectRecap, parseRecaps } from "./lib/recap";
 import type { Reply } from "./lib/replies";
-import { pruneReviewOrigins, type ReviewMode, rankReviewTargets, reviewPrompt } from "./lib/review";
+import {
+  PENDING_REVIEW_TTL_MS,
+  type PendingReview,
+  pendingReviewStep,
+  pruneReviewOrigins,
+  type ReviewDestination,
+  rankReviewTargets,
+  reviewLaunchAgents,
+  reviewPrompt,
+} from "./lib/review";
 import { resizeSidebar, type SidebarState, sidebarVisible, toggleSidebar } from "./lib/sidebar";
 import type { ClaudeStatus } from "./lib/status";
 import {
@@ -90,6 +99,8 @@ const THEME_KEY = "argus.theme";
 const FONT_SIZE_KEY = "argus.fontSize";
 /** 有撞檔警示時多久重算一次，讓超過時間窗的警示自己熄掉 */
 const COLLISION_TICK_MS = 60 * 1000;
+/** 為審查啟動的 agent 亮待命燈後，等輸入框畫好再填入審查指令。 */
+const REVIEW_FILL_DELAY_MS = 500;
 
 function loadFontSize(): number {
   try {
@@ -161,6 +172,8 @@ export default function App() {
   const [replySignals, setReplySignals] = useState<Record<string, number>>({});
   // 分頁互審：記住每個審查者分頁是從哪個原分頁送來的（審查完可一鍵送回原分頁）
   const [reviewOrigins, setReviewOrigins] = useState<Record<string, string>>({});
+  // 為了審查而啟動 agent 的分頁：等它亮待命燈再把審查指令填進輸入框
+  const pendingReviews = useRef(new Map<string, PendingReview>());
   // 撞檔警示：每次重算都用當下時間；clock 只是讓警示在沒有新動作時也能到時熄掉
   const [clock, setClock] = useState(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: clock 只用來觸發重算
@@ -239,6 +252,18 @@ export default function App() {
         tab.id,
         tab.path,
         (id, status, agent) => {
+          const pending = pendingReviews.current.get(id);
+          if (pending) {
+            const step = pendingReviewStep(pending, status, agent, Date.now());
+            if (step !== "wait") pendingReviews.current.delete(id);
+            // agent 剛亮燈時輸入框可能還沒畫好，稍等一下再填
+            if (step === "fill") {
+              window.setTimeout(
+                () => sessions.current.get(id)?.paste(pending.prompt),
+                REVIEW_FILL_DELAY_MS,
+              );
+            }
+          }
           setStatuses((prev) => ({ ...prev, [id]: status }));
           setRunningAgents((prev) => ({ ...prev, [id]: agent }));
           setRecaps((prev) => noteStatus(prev, tab.path, status, agent, Date.now()));
@@ -662,6 +687,7 @@ export default function App() {
     setActivities(({ [id]: _gone, ...rest }) => rest);
     setHandoffs(({ [id]: _gone, ...rest }) => rest);
     setReviewOrigins((prev) => pruneReviewOrigins(prev, id));
+    pendingReviews.current.delete(id);
     setActiveId(activeAfterClose(current, id, active));
   }, []);
 
@@ -949,25 +975,57 @@ export default function App() {
             statuses,
             runningAgents,
             reviewOrigins[activeTab.id] ?? null,
+            installed,
           )
         : [],
-    [activeTab, tabs, labels, statuses, runningAgents, reviewOrigins],
+    [activeTab, tabs, labels, statuses, runningAgents, reviewOrigins, installed],
   );
-  const sendForReview = useCallback(async (reply: Reply, targetId: string, mode: ReviewMode) => {
-    const filePath = await invoke<string>("reply_write_temp", { text: reply.text });
-    const prompt = reviewPrompt(filePath, mode);
-    const fromId = latest.current.activeId;
-    if (fromId && fromId !== targetId) {
-      setReviewOrigins((prev) => ({ ...prev, [targetId]: fromId }));
-    }
-    setActiveId(targetId);
-    // 下一幀目標分頁已顯示：先重算寬度再把指令填進輸入框（不按 Enter，由使用者確認送出）
-    requestAnimationFrame(() => {
-      const session = sessions.current.get(targetId);
-      session?.fit();
-      session?.paste(prompt);
-    });
-  }, []);
+  const reviewNewAgents = useMemo(() => reviewLaunchAgents(installed), [installed]);
+  /**
+   * 送去審查：先把回覆寫成暫存檔。目標分頁有 agent 在跑就直接填入；
+   * 沒有（off）或要開新分頁時，先啟動 agent，等它亮待命燈再填入。都不按 Enter。
+   */
+  const sendForReview = useCallback(
+    async (reply: Reply, dest: ReviewDestination) => {
+      const { activeId: fromId, tabs: current, statuses: st, installed: inst } = latest.current;
+      const source = current.find((t) => t.id === fromId);
+      if (!source) return;
+      const existing = dest.kind === "tab" ? current.find((t) => t.id === dest.tabId) : undefined;
+      if (dest.kind === "tab" && !existing) return;
+      // 要先啟動的 agent：開新分頁，或目標分頁沒有 agent 在跑
+      let launch: AgentId | null = dest.kind === "new" ? dest.agent : null;
+      if (existing && (st[existing.id] ?? "off") === "off") {
+        // 分頁正在跑別的程式（例如 vim）時不打斷它
+        const busy = await invoke<boolean>("pty_is_busy", { id: existing.id }).catch(() => false);
+        if (busy) throw new Error(t("reply.reviewBusy"));
+        launch = preferredAgent(existing.agent, inst);
+      }
+      const filePath = await invoke<string>("reply_write_temp", { text: reply.text });
+      const prompt = reviewPrompt(filePath, dest.kind === "tab" ? dest.mode : "review");
+      const target = existing ?? insertTabAfter(source, source.path, launch ?? undefined);
+      if (target.id !== source.id) {
+        setReviewOrigins((prev) => ({ ...prev, [target.id]: source.id }));
+      }
+      setActiveId(target.id);
+      const session = sessionFor(target);
+      if (launch) {
+        pendingReviews.current.set(target.id, {
+          prompt,
+          agent: launch,
+          expiresAt: Date.now() + PENDING_REVIEW_TTL_MS,
+        });
+        session.launched(launch);
+        session.runWhenReady(AGENTS[launch].start);
+        return;
+      }
+      // 下一幀目標分頁已顯示：先重算寬度再把指令填進輸入框（不按 Enter，由使用者確認送出）
+      requestAnimationFrame(() => {
+        session.fit();
+        session.paste(prompt);
+      });
+    },
+    [insertTabAfter, sessionFor],
+  );
 
   const duplicateActions = useMemo<PaletteAction[]>(
     () => [
@@ -1233,6 +1291,7 @@ export default function App() {
             activity={activities[activeTab.id] ?? EMPTY_ACTIVITY}
             replySignal={replySignals[activeTab.path] ?? 0}
             reviewTargets={reviewTargets}
+            reviewNewAgents={reviewNewAgents}
             onSendReview={sendForReview}
             light={lightUi}
             onCollapse={flipSidebar}

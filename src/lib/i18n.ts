@@ -66,8 +66,16 @@ const zh = {
   "reply.reviewReturn": "送回原分頁",
   "reply.reviewSameProject": "同專案",
   "reply.reviewOtherProjects": "其他專案",
-  "reply.reviewNoTabs": "目前沒有其他分頁。再開一個分頁並啟動 agent 後，就能把回覆送過去審查。",
+  "reply.reviewNoTabs": "目前沒有其他分頁，可以用下面的選項開一個新分頁來審查。",
   "reply.reviewOffline": "未啟動 agent",
+  "reply.reviewWillLaunch": "啟動 {agent}",
+  "reply.reviewWillLaunchTitle":
+    "{path}\n這個分頁沒有 agent 在跑：會先啟動 {agent}，就緒後再填入審查指令",
+  "reply.reviewNewTab": "開新分頁",
+  "reply.reviewNewWith": "用 {agent} 審查",
+  "reply.reviewNewTitle": "在同一個資料夾開新分頁並啟動 {agent}，就緒後填入審查指令",
+  "reply.reviewBusy":
+    "那個分頁有程式在前景執行，但沒偵測到 agent（燈號未亮），無法自動填入。請改開新分頁審查",
   "reply.reviewFooter": "只會填入輸入框，確認後再按 Enter 送出",
   "reply.reviewPrompt": "請審查這份回覆：{path}",
   "reply.feedbackPrompt": "請參考這份審查意見：{path}",
@@ -324,9 +332,17 @@ const en: Record<MessageKey, string> = {
   "reply.reviewReturn": "Send back to original tab",
   "reply.reviewSameProject": "Same project",
   "reply.reviewOtherProjects": "Other projects",
-  "reply.reviewNoTabs":
-    "No other tabs are open. Open another tab and start an agent there to cross-review replies.",
+  "reply.reviewNoTabs": "No other tabs are open. Use an option below to review in a new tab.",
   "reply.reviewOffline": "No agent running",
+  "reply.reviewWillLaunch": "Start {agent}",
+  "reply.reviewWillLaunchTitle":
+    "{path}\nNo agent is running in this tab: {agent} will start first, then the review prompt is filled in once it's ready",
+  "reply.reviewNewTab": "New tab",
+  "reply.reviewNewWith": "Review with {agent}",
+  "reply.reviewNewTitle":
+    "Open a new tab in the same folder, start {agent}, and fill in the review prompt once it's ready",
+  "reply.reviewBusy":
+    "A program is running in that tab but no agent was detected (no status light), so the prompt can't be filled in. Review in a new tab instead",
   "reply.reviewFooter": "Fills the input box only — press Enter there when ready",
   "reply.reviewPrompt": "Please review this reply: {path}",
   "reply.feedbackPrompt": "Please address this review feedback: {path}",
