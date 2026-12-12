@@ -25,6 +25,7 @@ import {
 } from "../lib/project";
 import type { Reply } from "../lib/replies";
 import type { ReviewDestination, ReviewTarget } from "../lib/review";
+import { clampSidebarWidth } from "../lib/sidebar";
 import type { ClaudeStatus } from "../lib/status";
 import type { Tab } from "../lib/tabs";
 import { ActivityPanel } from "./ActivityPanel";
@@ -62,6 +63,10 @@ interface Props {
   /** 目前選用的編輯器 */
   editor: EditorInfo | null;
   onPickEditor: (id: string) => void;
+  /** 目前側欄實際寬度（已依視窗大小夾限） */
+  width: number;
+  onWidthChange: (width: number) => void;
+  onResetWidth: () => void;
   onCollapse: () => void;
 }
 
@@ -77,9 +82,14 @@ export function Sidebar({
   reviewNewAgents,
   onSendReview,
   light,
+  width,
+  onWidthChange,
+  onResetWidth,
   onCollapse,
 }: Props) {
   const [view, setView] = useState<View>("replies");
+  const [dragging, setDragging] = useState(false);
+  const dragCleanup = useRef<(() => void) | null>(null);
   const { id, path } = tab;
   // undefined：載入中；null：不是 git repo
   const [changes, setChanges] = useState<GitChange[] | null | undefined>(undefined);
@@ -143,8 +153,74 @@ export function Sidebar({
     void refreshGit();
   }, [status, refreshGit]);
 
+  useEffect(() => () => dragCleanup.current?.(), []);
+
+  const startResize = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    dragCleanup.current?.();
+    const startX = e.clientX;
+    const startWidth = width;
+    let moved = false;
+    const prevCursor = document.body.style.cursor;
+    document.body.style.cursor = "col-resize";
+    setDragging(true);
+
+    const onMove = (ev: PointerEvent) => {
+      if (!moved && Math.abs(ev.clientX - startX) < 2) return;
+      moved = true;
+      onWidthChange(clampSidebarWidth(startWidth + (startX - ev.clientX), window.innerWidth));
+    };
+    const stop = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", stop);
+      window.removeEventListener("pointercancel", stop);
+      document.body.style.cursor = prevCursor;
+      setDragging(false);
+      dragCleanup.current = null;
+    };
+    dragCleanup.current = stop;
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", stop);
+    window.addEventListener("pointercancel", stop);
+  };
+
+  const onResizeKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
+    if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      onWidthChange(clampSidebarWidth(width + 24, window.innerWidth));
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault();
+      onWidthChange(clampSidebarWidth(width - 24, window.innerWidth));
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      onResetWidth();
+    }
+  };
+
   return (
-    <aside className="flex w-[clamp(260px,26%,420px)] shrink-0 flex-col border-l border-deck-border bg-deck-panel text-[12.5px]">
+    <aside
+      style={{ width }}
+      className="relative flex shrink-0 flex-col border-l border-deck-border bg-deck-panel text-[12.5px]"
+    >
+      {/* 左邊界拖曳把手：拖曳調寬，雙擊恢復依視窗比例的預設寬度 */}
+      <button
+        type="button"
+        aria-label={t("side.resize")}
+        title={t("side.resizeTitle")}
+        onPointerDown={startResize}
+        onDoubleClick={onResetWidth}
+        onKeyDown={onResizeKeyDown}
+        className="group absolute inset-y-0 -left-1 z-20 w-2 cursor-col-resize border-0 bg-transparent p-0 select-none touch-none focus-visible:outline-none"
+      >
+        <span
+          className={`mx-auto block h-full w-0.5 transition-colors ${
+            dragging
+              ? "bg-deck-accent"
+              : "bg-transparent group-hover:bg-deck-accent/60 group-focus-visible:bg-deck-accent"
+          }`}
+        />
+      </button>
       <section className="flex gap-1 border-b border-deck-border p-2">
         <EditorButton path={path} editors={editors} editor={editor} onPick={onPickEditor} />
         <button
@@ -238,7 +314,7 @@ export function Sidebar({
               </div>
             )}
             {doc ? (
-              <MarkdownView content={doc.content} light={light} />
+              <MarkdownView content={doc.content} light={light} basePath={path} />
             ) : (
               <p className="text-deck-muted">{t("side.noDoc")}</p>
             )}

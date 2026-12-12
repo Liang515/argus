@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+  clampSidebarWidth,
+  defaultSidebarWidth,
+  MIN_TERMINAL_WIDTH,
+  maxSidebarWidth,
   NARROW_WIDTH,
+  parseSidebarWidth,
   resizeSidebar,
+  SIDEBAR_DEFAULT_MAX,
+  SIDEBAR_MIN_WIDTH,
   type SidebarState,
   sidebarVisible,
   toggleSidebar,
@@ -53,5 +60,40 @@ describe("sidebar", () => {
   it("窄視窗內調整寬度不影響暫時顯示", () => {
     const shown = toggleSidebar(resizeSidebar(wide(true), NARROW));
     expect(sidebarVisible(resizeSidebar(shown, NARROW - 50))).toBe(true);
+  });
+});
+
+describe("sidebar width", () => {
+  it("未手動調整時依視窗比例落在 260–420px", () => {
+    expect(defaultSidebarWidth(900)).toBe(SIDEBAR_MIN_WIDTH);
+    expect(defaultSidebarWidth(1440)).toBe(374);
+    expect(defaultSidebarWidth(2000)).toBe(SIDEBAR_DEFAULT_MAX);
+    expect(clampSidebarWidth(null, 1440)).toBe(374);
+  });
+
+  it("寬視窗允許拖寬超過原本 420px 上限，但仍受比例與終端機最小寬度限制", () => {
+    expect(clampSidebarWidth(680, 1440)).toBe(680);
+    expect(maxSidebarWidth(1440)).toBe(936);
+    expect(clampSidebarWidth(1200, 1440)).toBe(936);
+    // 視窗 950px 時終端機至少留 MIN_TERMINAL_WIDTH，側欄上限為 550px
+    expect(maxSidebarWidth(950)).toBe(950 - MIN_TERMINAL_WIDTH);
+    expect(clampSidebarWidth(680, 950)).toBe(950 - MIN_TERMINAL_WIDTH);
+  });
+
+  it("窄視窗暫時顯示時不低於最小寬度，也不把終端機擠死", () => {
+    expect(clampSidebarWidth(680, 800)).toBe(800 - MIN_TERMINAL_WIDTH);
+    expect(clampSidebarWidth(680, 600)).toBe(SIDEBAR_MIN_WIDTH);
+    expect(clampSidebarWidth(100, 1440)).toBe(SIDEBAR_MIN_WIDTH);
+  });
+
+  it("解析記住的寬度：壞掉、太小或空值都退回預設", () => {
+    expect(parseSidebarWidth("540")).toBe(540);
+    expect(parseSidebarWidth("540.6")).toBe(541);
+    expect(parseSidebarWidth(null)).toBeNull();
+    expect(parseSidebarWidth("")).toBeNull();
+    expect(parseSidebarWidth("abc")).toBeNull();
+    expect(parseSidebarWidth("NaN")).toBeNull();
+    expect(parseSidebarWidth("Infinity")).toBeNull();
+    expect(parseSidebarWidth(String(SIDEBAR_MIN_WIDTH - 1))).toBeNull();
   });
 });

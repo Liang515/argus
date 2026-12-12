@@ -164,6 +164,50 @@ export function isProseUrlHyperlink(data: string): boolean {
 }
 
 const HASH_LINE = /^#L([1-9]\d*)(?:(?:C|:)([1-9]\d*))?(?:-L?\d+(?:(?:C|:)\d+)?)?$/i;
+const POSITIVE_LINE_SUFFIX = /:([1-9]\d*)(?::([1-9]\d*))?$/;
+const KNOWN_EXTENSIONLESS = new Set([
+  "Makefile",
+  "Dockerfile",
+  "LICENSE",
+  "README",
+  "Gemfile",
+  "Procfile",
+]);
+
+export type LinkTarget =
+  | { kind: "url"; url: string }
+  | { kind: "path"; path: string; line?: number; column?: number };
+
+function hasControlChar(s: string): boolean {
+  for (let i = 0; i < s.length; i++) {
+    if (s.charCodeAt(i) < 0x20 || s.charCodeAt(i) === 0x7f) return true;
+  }
+  return false;
+}
+
+function splitLineSuffix(
+  raw: string,
+  allowBare: boolean,
+  os: Platform,
+): { path: string; line?: number; column?: number } {
+  const match = POSITIVE_LINE_SUFFIX.exec(raw);
+  if (!match) return { path: raw };
+  const base = raw.slice(0, match.index);
+  if (!base) return { path: raw };
+  const looksFileLike =
+    allowBare ||
+    base.includes("/") ||
+    base.includes(".") ||
+    base.startsWith("~") ||
+    (os === "windows" && base.includes("\\")) ||
+    KNOWN_EXTENSIONLESS.has(base);
+  if (!looksFileLike) return { path: raw };
+  return {
+    path: base,
+    line: Number(match[1]),
+    ...(match[2] ? { column: Number(match[2]) } : {}),
+  };
+}
 
 function homePath(rest: string, os: Platform): string | null {
   if (!rest || rest === "/") return "~";
@@ -177,13 +221,7 @@ function homePath(rest: string, os: Platform): string | null {
  * （包含 `file://~/…`、`file:///~/…`、直接寫 `~/…`，以及 `#L10-L20` 行號）。
  * 其他協定（以及別台主機的 file://）一律不開。
  */
-export function hyperlinkTarget(
-  uri: string,
-  os: Platform = platform,
-):
-  | { kind: "url"; url: string }
-  | { kind: "path"; path: string; line?: number; column?: number }
-  | null {
+export function hyperlinkTarget(uri: string, os: Platform = platform): LinkTarget | null {
   // 部分終端機程式（例如 agy 輸出 `~/…` 連結時）可能直接把家目錄路徑放進 OSC 8
   if (uri === "~" || uri.startsWith("~/")) {
     const path = homePath(uri.slice(1), os);
@@ -224,5 +262,88 @@ export function hyperlinkTarget(
     path,
     line: Number(hash[1]),
     ...(hash[2] ? { column: Number(hash[2]) } : {}),
+  };
+}
+
+/**
+ * 側欄 Markdown（回覆、交接文件）裡的連結要打開什麼：
+ * - `http://` / `https://` 網址
+ * - `file://` 本機連結（含 `#L10-L20` 或 `:10:2`）
+ * - 相對／絕對／家目錄檔案路徑（含 `App.tsx:42`、`src/a.ts#L10`、Windows `C:\a\b.ts:12`）
+ * 頁內錨點（`#…`）、網路路徑（`//…`、`\\…`）與其他協定（`javascript:`、`sidecar://` 等）一律拒絕。
+ */
+export function markdownLinkTarget(href: string, os: Platform = platform): LinkTarget | null {
+  const raw = href.trim();
+  if (!raw || raw.startsWith("#") || hasControlChar(raw)) return null;
+  if (/^https?:\/\//i.test(raw)) return hyperlinkTarget(raw, os);
+  if (/^file:\/\//i.test(raw)) {
+    const target = hyperlinkTarget(raw, os);
+    if (target?.kind !== "path" || target.line !== undefined) return target;
+    const split = splitLineSuffix(target.path, true, os);
+    return split.line !== undefined
+      ? {
+          kind: "path",
+          path: split.path,
+          line: split.line,
+          ...(split.column !== undefined ? { column: split.column } : {}),
+        }
+      : target;
+  }
+  if (/^[\\/]{2}/.test(raw)) return null;
+
+  const hashIndex = raw.indexOf("#");
+  const beforeHash = hashIndex === -1 ? raw : raw.slice(0, hashIndex);
+  const hash = hashIndex === -1 ? "" : raw.slice(hashIndex);
+  if (!beforeHash) return null;
+
+  const hashMatch = hash ? HASH_LINE.exec(hash) : null;
+  let line = hashMatch ? Number(hashMatch[1]) : undefined;
+  let column = hashMatch?.[2] ? Number(hashMatch[2]) : undefined;
+
+  const isWinDrive = os === "windows" && /^[A-Za-z]:[\\/]/.test(beforeHash);
+  let pathPart = beforeHash;
+  if (line === undefined) {
+    const split = splitLineSuffix(pathPart, isWinDrive, os);
+    pathPart = split.path;
+    line = split.line;
+    column = split.column;
+  }
+
+  // 不是 Windows 磁碟代號時，路徑開頭若有冒號代表不明協定（javascript:、data:、file:a 等），一律拒絕
+  if (!isWinDrive) {
+    const colon = pathPart.indexOf(":");
+    if (colon !== -1) {
+      const sep = os === "windows" ? pathPart.search(/[\\/]/) : pathPart.indexOf("/");
+      if (sep === -1 || colon < sep) return null;
+    }
+  }
+
+  let decoded = pathPart;
+  if (pathPart.includes("%")) {
+    try {
+      decoded = decodeURIComponent(pathPart);
+    } catch {
+      decoded = pathPart;
+    }
+  }
+  if (!decoded || hasControlChar(decoded) || /^[\\/]{2}/.test(decoded)) return null;
+
+  if (
+    decoded === "~" ||
+    decoded.startsWith("~/") ||
+    (os === "windows" && decoded.startsWith("~\\"))
+  ) {
+    const rest = decoded.slice(1);
+    const normalized = os === "windows" ? rest.replace(/\\/g, "/") : rest;
+    const expanded = homePath(normalized, os);
+    if (!expanded) return null;
+    decoded = expanded;
+  }
+
+  return {
+    kind: "path",
+    path: decoded,
+    ...(line !== undefined ? { line } : {}),
+    ...(column !== undefined ? { column } : {}),
   };
 }

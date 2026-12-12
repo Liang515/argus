@@ -54,7 +54,14 @@ import {
   reviewLaunchAgents,
   reviewPrompt,
 } from "./lib/review";
-import { resizeSidebar, type SidebarState, sidebarVisible, toggleSidebar } from "./lib/sidebar";
+import {
+  clampSidebarWidth,
+  parseSidebarWidth,
+  resizeSidebar,
+  type SidebarState,
+  sidebarVisible,
+  toggleSidebar,
+} from "./lib/sidebar";
 import type { ClaudeStatus } from "./lib/status";
 import {
   activeAfterClose,
@@ -94,6 +101,7 @@ const DETECT_RELAXED_MS = 60_000;
 /** 近況紀錄變動後多久存檔：agent 連續動作時不要每一步都寫檔。 */
 const RECAP_SAVE_DELAY_MS = 1500;
 const SIDEBAR_KEY = "argus.sidebar";
+const SIDEBAR_WIDTH_KEY = "argus.sidebarWidth";
 const THEME_KEY = "argus.theme";
 const FONT_SIZE_KEY = "argus.fontSize";
 /** 有撞檔警示時多久重算一次，讓超過時間窗的警示自己熄掉 */
@@ -140,6 +148,14 @@ function loadSidebarPref() {
     return localStorage.getItem(SIDEBAR_KEY) !== "closed";
   } catch {
     return true;
+  }
+}
+
+function loadSidebarWidth(): number | null {
+  try {
+    return parseSidebarWidth(localStorage.getItem(SIDEBAR_WIDTH_KEY));
+  } catch {
+    return null;
   }
 }
 
@@ -225,11 +241,15 @@ export default function App() {
   const recapLoadedRef = useRef(false);
   recapLoadedRef.current = recapLoaded;
   // 側欄：pref 是使用者選的（會記住），視窗太窄時自動藏起來
+  const [windowWidth, setWindowWidth] = useState(() => window.innerWidth);
   const [sidebar, setSidebar] = useState<SidebarState>(() =>
     resizeSidebar({ pref: loadSidebarPref(), narrow: false, peek: false }, window.innerWidth),
   );
+  const [sidebarWidth, setSidebarWidth] = useState<number | null>(loadSidebarWidth);
   const sidebarOpen = sidebarVisible(sidebar);
+  const effectiveSidebarWidth = clampSidebarWidth(sidebarWidth, windowWidth);
   const flipSidebar = useCallback(() => setSidebar(toggleSidebar), []);
+  const resetSidebarWidth = useCallback(() => setSidebarWidth(null), []);
   const [themeId, setThemeId] = useState<ThemeId>(loadThemePref);
   const [fontSize, setFontSize] = useState(loadFontSize);
   // 背景是淺色時，側欄的 Markdown 與 Git 狀態要換成深色字
@@ -500,7 +520,20 @@ export default function App() {
   }, [sidebar.pref]);
 
   useEffect(() => {
-    const onResize = () => setSidebar((s) => resizeSidebar(s, window.innerWidth));
+    try {
+      if (sidebarWidth === null) localStorage.removeItem(SIDEBAR_WIDTH_KEY);
+      else localStorage.setItem(SIDEBAR_WIDTH_KEY, String(sidebarWidth));
+    } catch {
+      // 無法寫入時只是下次不記得，不影響使用
+    }
+  }, [sidebarWidth]);
+
+  useEffect(() => {
+    const onResize = () => {
+      const width = window.innerWidth;
+      setWindowWidth(width);
+      setSidebar((s) => resizeSidebar(s, width));
+    };
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, []);
@@ -1279,6 +1312,9 @@ export default function App() {
             reviewNewAgents={reviewNewAgents}
             onSendReview={sendForReview}
             light={lightUi}
+            width={effectiveSidebarWidth}
+            onWidthChange={setSidebarWidth}
+            onResetWidth={resetSidebarWidth}
             onCollapse={flipSidebar}
           />
         )}

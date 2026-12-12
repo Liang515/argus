@@ -116,7 +116,7 @@ export function ReplyPanel({
                     onSend={onSendReview}
                   />
                 </div>
-                <MarkdownView content={r.text} light={light} />
+                <MarkdownView content={r.text} light={light} basePath={path} />
               </div>
             )}
           </li>

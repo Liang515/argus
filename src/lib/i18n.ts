@@ -47,6 +47,8 @@ const zh = {
   "palette.openPath": "開啟 {path}",
 
   "side.openWith": "用 {app} 開啟這個專案",
+  "side.resize": "調整側欄寬度",
+  "side.resizeTitle": "拖曳調整寬度，雙擊恢復預設",
   "side.editor": "編輯器",
   "custom.run": "執行 {name}（{cmd}）",
   "custom.edit": "編輯自訂 agent（~/.argus/agents.json）",
@@ -306,6 +308,8 @@ const en: Record<MessageKey, string> = {
   "palette.openPath": "Open {path}",
 
   "side.openWith": "Open this project in {app}",
+  "side.resize": "Resize sidebar",
+  "side.resizeTitle": "Drag to resize, double-click to reset",
   "side.editor": "Editor",
   "custom.run": "Run {name} ({cmd})",
   "custom.edit": "Edit custom agents (~/.argus/agents.json)",

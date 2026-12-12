@@ -4,6 +4,7 @@ import {
   hyperlinkTarget,
   isProseUrlHyperlink,
   lineText,
+  markdownLinkTarget,
   pickExisting,
   URL_REGEX,
 } from "./filePaths";
@@ -215,5 +216,141 @@ describe("isProseUrlHyperlink（Claude Code 把網址後面的中文也標進 OS
     expect(isProseUrlHyperlink(";file:///Users/me/a.ts")).toBe(false);
     expect(isProseUrlHyperlink(";")).toBe(false);
     expect(isProseUrlHyperlink("")).toBe(false);
+  });
+});
+
+describe("markdownLinkTarget（側欄 Markdown 連結）", () => {
+  it("http(s) 網址照原樣打開", () => {
+    expect(markdownLinkTarget("https://example.com/a?b=1#top")).toEqual({
+      kind: "url",
+      url: "https://example.com/a?b=1#top",
+    });
+    expect(markdownLinkTarget("http://localhost:8777")).toEqual({
+      kind: "url",
+      url: "http://localhost:8777",
+    });
+  });
+
+  it("file:// 支援 #L 行號、:行號:欄、家目錄與 %20 解碼", () => {
+    expect(markdownLinkTarget("file:///Users/a/my%20app/App.tsx#L10-L20")).toEqual({
+      kind: "path",
+      path: "/Users/a/my app/App.tsx",
+      line: 10,
+    });
+    expect(markdownLinkTarget("file:///Users/a/App.tsx#L12C4")).toEqual({
+      kind: "path",
+      path: "/Users/a/App.tsx",
+      line: 12,
+      column: 4,
+    });
+    expect(markdownLinkTarget("file:///Users/a/App.tsx:42:3")).toEqual({
+      kind: "path",
+      path: "/Users/a/App.tsx",
+      line: 42,
+      column: 3,
+    });
+    expect(markdownLinkTarget("file://~/.gemini/notes.md")).toEqual({
+      kind: "path",
+      path: "~/.gemini/notes.md",
+    });
+    expect(markdownLinkTarget("file:///C:/Users/a/App.tsx#L5", "windows")).toEqual({
+      kind: "path",
+      path: "C:\\Users\\a\\App.tsx",
+      line: 5,
+    });
+  });
+
+  it("相對、絕對、家目錄與不帶斜線的檔名（含行號與 #L）都認得", () => {
+    expect(markdownLinkTarget("src/components/Sidebar.tsx")).toEqual({
+      kind: "path",
+      path: "src/components/Sidebar.tsx",
+    });
+    expect(markdownLinkTarget("src/components/Sidebar.tsx#L147")).toEqual({
+      kind: "path",
+      path: "src/components/Sidebar.tsx",
+      line: 147,
+    });
+    expect(markdownLinkTarget("src/components/Sidebar.tsx:147:5")).toEqual({
+      kind: "path",
+      path: "src/components/Sidebar.tsx",
+      line: 147,
+      column: 5,
+    });
+    expect(markdownLinkTarget("App.tsx:42")).toEqual({
+      kind: "path",
+      path: "App.tsx",
+      line: 42,
+    });
+    expect(markdownLinkTarget("App.tsx:42:3")).toEqual({
+      kind: "path",
+      path: "App.tsx",
+      line: 42,
+      column: 3,
+    });
+    expect(markdownLinkTarget("Makefile:10")).toEqual({
+      kind: "path",
+      path: "Makefile",
+      line: 10,
+    });
+    expect(markdownLinkTarget("./HANDOFF.md")).toEqual({
+      kind: "path",
+      path: "./HANDOFF.md",
+    });
+    expect(markdownLinkTarget("README.md#installation")).toEqual({
+      kind: "path",
+      path: "README.md",
+    });
+    expect(markdownLinkTarget("docs/my%20notes.md#L3")).toEqual({
+      kind: "path",
+      path: "docs/my notes.md",
+      line: 3,
+    });
+    expect(markdownLinkTarget("docs/100%.txt")).toEqual({
+      kind: "path",
+      path: "docs/100%.txt",
+    });
+    expect(markdownLinkTarget("~/Desktop/notes.md:8")).toEqual({
+      kind: "path",
+      path: "~/Desktop/notes.md",
+      line: 8,
+    });
+  });
+
+  it("Windows 支援磁碟代號與反斜線路徑，macOS 拒絕磁碟代號", () => {
+    expect(markdownLinkTarget("C:\\proj\\src\\a.ts:12:3", "windows")).toEqual({
+      kind: "path",
+      path: "C:\\proj\\src\\a.ts",
+      line: 12,
+      column: 3,
+    });
+    expect(markdownLinkTarget("C:/proj/src/a.ts#L12", "windows")).toEqual({
+      kind: "path",
+      path: "C:/proj/src/a.ts",
+      line: 12,
+    });
+    expect(markdownLinkTarget("~\\notes.md", "windows")).toEqual({
+      kind: "path",
+      path: "~\\notes.md",
+    });
+    expect(markdownLinkTarget("C:\\proj\\src\\a.ts:12:3", "mac")).toBeNull();
+  });
+
+  it("頁內錨點、網路路徑、不安全或不明協定一律拒絕", () => {
+    expect(markdownLinkTarget("")).toBeNull();
+    expect(markdownLinkTarget("#section")).toBeNull();
+    expect(markdownLinkTarget("javascript:alert(1)")).toBeNull();
+    expect(markdownLinkTarget("javascript:123")).toBeNull();
+    expect(markdownLinkTarget("data:text/html,<h1>x</h1>")).toBeNull();
+    expect(markdownLinkTarget("tel:12345")).toBeNull();
+    expect(markdownLinkTarget("vscode://file/tmp/a.ts")).toBeNull();
+    expect(markdownLinkTarget("sidecar://viewer")).toBeNull();
+    expect(markdownLinkTarget("file:relative.txt")).toBeNull();
+    expect(markdownLinkTarget("file://server/share/a.txt")).toBeNull();
+    expect(markdownLinkTarget("//attacker/share/a.txt")).toBeNull();
+    expect(markdownLinkTarget("\\\\attacker\\share\\a.txt")).toBeNull();
+    expect(markdownLinkTarget("%2F%2Fattacker%2Fshare%2Fa.txt")).toBeNull();
+    expect(markdownLinkTarget("~//attacker/share")).toBeNull();
+    expect(markdownLinkTarget("~/%5Cattacker/share")).toBeNull();
+    expect(markdownLinkTarget("~\\\\attacker\\share", "windows")).toBeNull();
   });
 });
