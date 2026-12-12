@@ -6,9 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Old
 
 ## [Unreleased]
 
+## [0.1.45] - 2026-12-12
+
 ### Added
 
+- **Resizable sidebar**: drag the left border of the right sidebar to widen or narrow it, double-click to reset to default width, and remember the preferred width across restarts while preserving terminal space and narrow-window auto-hide.
+- **Clickable file links in sidebar Markdown**: Reply and Handoff views now open `file://`, home (`~/`), and project-relative file links (with `#L` and `:line:col` jump-to-line support and `⌥/Alt`-click to reveal in Finder/Explorer) while blocking unsafe schemes and network paths.
+- **Auto-launch agents for cross-tab review**: the review menu can now open a new tab with Claude or Antigravity (or launch the default agent in an offline tab), wait for the idle light, and fill the review prompt automatically without pressing Enter.
 - Automatic `HANDOFF.md` context injection for `agy` after clicking **Clear chat** (triggers on the first message in the new conversation via `SessionStart` `injectSteps`, with a 30-minute mark TTL; macOS and Windows).
+
+### Changed
+
+- Simplified cross-tab review to list only tabs in the same project folder and use a single unified review prompt in both directions.
 
 ### Fixed
 

@@ -60,6 +60,7 @@ describe("release-notes", () => {
     const changelog = fs.readFileSync(path.join(root, "CHANGELOG.md"), "utf8");
     const section = extractChangelogSection(changelog, `v${pkg.version}`);
     expect(section).not.toBeNull();
-    expect(section).toContain("Replies sidebar tab");
+    expect(section).toContain("- ");
+    expect(extractChangelogSection(changelog, "v0.1.44")).toContain("Replies sidebar tab");
   });
 });
