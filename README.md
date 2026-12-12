@@ -24,15 +24,19 @@ A terminal workspace for coding agents on macOS (and, in preview, Windows). Keep
 
 ## Agent support
 
-|                                 | Claude Code | agy       | Codex                          |
-| ------------------------------- | ----------- | --------- | ------------------------------ |
-| Start / resume from the tab bar | ✓           | ✓         | ✓                              |
-| Running and done lights         | ✓           | ✓         | –                              |
-| Waiting-for-you light           | ✓           | –         | best effort (from screen text) |
-| New chat / switch chat buttons  | ✓           | ✓         | –                              |
-| Hand off, then clear chat       | ✓           | ✓         | –                              |
-| Activity panel                  | ✓           | ✓ (steps) | –                              |
-| Recent work (prompt & files)    | ✓           | ✓         | time only                      |
+|                                 | Claude Code | agy       | Codex                                               |
+| ------------------------------- | ----------- | --------- | --------------------------------------------------- |
+| Start / resume from the tab bar | ✓           | ✓         | ✓                                                   |
+| Running and done lights         | ✓           | ✓         | done on turn completion; no running hook            |
+| Waiting-for-you light           | ✓           | –         | best effort (from screen text)                      |
+| New chat / switch chat buttons  | ✓           | ✓         | ✓ (after first turn)                                |
+| Hand off, then clear chat       | ✓           | ✓         | clear button only (no auto-read prompt in new chat) |
+| Activity panel                  | ✓           | ✓ (steps) | prompt only (on turn completion; no tool steps)     |
+| Recent work (prompt & files)    | ✓           | ✓         | prompt and time; no tool-level file list            |
+
+Argus wraps `codex` inside its tabs (zsh on macOS, PowerShell on Windows) with a temporary `-c notify=...` override so completed turns can update the tab and save the reply. Codex command-line `-c` settings take precedence for that launch, so a `notify` command configured in `~/.codex/config.toml` will not run for Codex sessions invoked through the wrapper in Argus. Argus does not edit that file. Run Codex outside Argus when you need your configured notification command.
+
+From the Replies panel, you can send a reply to another tab or launch Claude, Antigravity, or Codex in a new tab (prioritizing other agents over the one that wrote the reply). Existing tabs and newly launched Claude or Antigravity only fill a draft prompt; a newly launched Codex starts the review immediately via its initial CLI prompt.
 
 ### Custom agents (local models and more)
 
@@ -50,7 +54,7 @@ Add your own entries to the agent menu in `~/.argus/agents.json`. Use ⌘K → "
 }
 ```
 
-The command is typed into the tab like any shell command. If it runs `claude`, `agy` or `codex`, the status lights work as usual. Check your model provider's documentation for the exact settings. You can also ask your agent to edit `~/.argus/agents.json` for you.
+The command is typed into the tab like any shell command. Claude and `agy` report status as usual. Codex marks the turn done when its notification hook runs (no running hook), and approval prompts are detected on a best-effort basis from screen text. Custom commands that invoke `codex` through the tab's shell wrapper (zsh on macOS, PowerShell on Windows) also receive the temporary `notify` override described above; bypassing the wrapper (for example via a full path or `env`) skips it. Check your model provider's documentation for the exact settings. You can also ask your agent to edit `~/.argus/agents.json` for you.
 
 The interface follows your macOS language: Traditional Chinese or English. To switch it, open ⌘K and search "Language".
 
@@ -71,7 +75,7 @@ Download the latest `Argus_*_x64-setup.exe` from [Releases](https://github.com/L
 
 The Windows version runs PowerShell (PowerShell 7 if installed) in each tab and uses Ctrl+Shift shortcuts like Windows Terminal: Ctrl+Shift+T new tab, Ctrl+Shift+K switcher, Ctrl+Shift+J recent work, Ctrl+Tab next tab, Ctrl+1–9 jump to a tab, Ctrl+Shift+C / Ctrl+V copy and paste, Ctrl+click to open a path. Press Ctrl+Shift+/ for all of them.
 
-Status lights, the Activity panel and Recent work work as on macOS: when you start `claude` or `agy` in an Argus tab, their hooks report back to Argus through `argus.exe`. The "match Terminal" theme is macOS only.
+Status lights, the Activity panel and Recent work work as on macOS: when you run `claude`, `agy` or `codex` in an Argus tab, their hooks report back to Argus through `argus.exe`. The "match Terminal" theme is macOS only.
 
 Requirements:
 
@@ -83,12 +87,12 @@ Requirements:
 
 Argus never edits your own shell or agent settings. It writes only:
 
-- `~/.argus/`: saved tabs, recent work summaries (`recap.json`, created once an agent works), the Claude Code status hook, and a zsh wrapper that loads your normal zsh config and then adds the hook to `claude` inside Argus tabs only. `~/.argus/agents.json` is created only when you choose "Edit custom agents".
+- `~/.argus/`: saved tabs, recent work summaries (`recap.json`, created once an agent works), the Claude Code status hook and Codex notify script (`codex-notify.sh`), and a zsh wrapper that loads your normal zsh config and then adds the hook/override to `claude` and `codex` inside Argus tabs only. `~/.argus/agents.json` is created only when you choose "Edit custom agents".
 - `~/.gemini/config/plugins/argus/`: a status plugin for `agy`, only if `agy` is installed. It does nothing outside Argus.
 - `CLAUDE.md` in a project, only when you click "add handoff rules" in the sidebar.
 - A sibling folder `<project>-wt-N`, only when you open a tab as a new Git worktree.
 
-On Windows the same places are under `%USERPROFILE%`. Instead of the shell hook and zsh wrapper, `.argus\hooks.json` points the hooks at `argus.exe`, and each PowerShell tab defines a `claude` function that adds them.
+On Windows the same places are under `%USERPROFILE%`. Instead of the shell hooks and zsh wrapper, `.argus\hooks.json` points Claude's hooks at `argus.exe`, and each PowerShell tab defines `claude` and `codex` functions that add them.
 
 ## Build from source
 

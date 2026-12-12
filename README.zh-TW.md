@@ -24,15 +24,19 @@
 
 ## 各 agent 支援程度
 
-|                          | Claude Code | agy       | Codex                  |
-| ------------------------ | ----------- | --------- | ---------------------- |
-| 從分頁列啟動／接續       | ✓           | ✓         | ✓                      |
-| 執行中、已完成燈號       | ✓           | ✓         | –                      |
-| 等你確認燈號             | ✓           | –         | 盡量偵測（看畫面文字） |
-| 新對話／切換對話按鈕     | ✓           | ✓         | –                      |
-| 交接後清除對話           | ✓           | ✓         | –                      |
-| 活動面板                 | ✓           | ✓（動作） | –                      |
-| 近況：最後指令與改過的檔 | ✓           | ✓         | 只有時間               |
+|                          | Claude Code | agy       | Codex                                  |
+| ------------------------ | ----------- | --------- | -------------------------------------- |
+| 從分頁列啟動／接續       | ✓           | ✓         | ✓                                      |
+| 執行中、已完成燈號       | ✓           | ✓         | 回合完成時亮綠燈；無執行中 hook        |
+| 等你確認燈號             | ✓           | –         | 盡量偵測（看畫面文字）                 |
+| 新對話／切換對話按鈕     | ✓           | ✓         | ✓（完成第一輪後）                      |
+| 交接後清除對話           | ✓           | ✓         | 僅顯示清除按鈕（新對話不自動提醒讀檔） |
+| 活動面板                 | ✓           | ✓（動作） | 僅在回合完成時記錄指令（無工具步驟）   |
+| 近況：最後指令與改過的檔 | ✓           | ✓         | 有指令與時間；沒有工具層級的檔案清單   |
+
+Argus 會在分頁的 shell 包裝（macOS 為 zsh、Windows 為 PowerShell）裡替 `codex` 暫時加上 `-c notify=...`，用來更新完成燈號並保存回覆。Codex 的命令列 `-c` 設定會優先於這次啟動所讀取的使用者設定，因此在 Argus 分頁透過包裝執行的 Codex 中，`~/.codex/config.toml` 原有的 `notify` 指令不會執行。Argus 不會修改該檔案；若需要使用自己的通知指令，請從 Argus 外執行 Codex。
+
+在「回覆」側欄可以請同專案的其他分頁審查，也可以開新分頁啟動 Claude、Antigravity 或 Codex（會優先列出與這則回覆不同的 agent）。既有分頁與新啟動的 Claude／Antigravity 只會填入草稿等你按 Enter；新啟動的 Codex 則透過初始提示詞直接開始審查。
 
 ### 自訂 agent（本機模型等）
 
@@ -50,7 +54,7 @@
 }
 ```
 
-指令會像一般 shell 指令一樣打進分頁。指令執行的是 `claude`、`agy` 或 `codex` 時，狀態燈照常運作。確切的設定請以模型服務的官方文件為準。也可以直接請你的 agent 幫你改 `~/.argus/agents.json`。
+指令會像一般 shell 指令一樣打進分頁。Claude 和 `agy` 會照常回報狀態；Codex 在通知 hook 回報完成後亮綠燈（沒有執行中 hook），等待確認則是盡量從畫面文字偵測。在 Argus 分頁裡透過 shell 包裝（macOS 為 zsh、Windows 為 PowerShell）呼叫 `codex` 的自訂指令也會套用上方說明的暫時 `notify` 設定；若改用絕對路徑或 `env` 繞過包裝則不會套用。確切的設定請以模型服務的官方文件為準。也可以直接請你的 agent 幫你改 `~/.argus/agents.json`。
 
 介面語言跟著 macOS 系統語言：繁體中文或英文。要切換的話，⌘K 搜尋「語言」。
 
@@ -71,7 +75,7 @@ brew install --cask liang515/tap/argus
 
 Windows 版每個分頁開 PowerShell（有裝 PowerShell 7 就用它），快捷鍵和 Windows Terminal 一樣用 Ctrl+Shift：Ctrl+Shift+T 開分頁、Ctrl+Shift+K 切換器、Ctrl+Shift+J 近況、Ctrl+Tab 下一個分頁、Ctrl+1–9 跳到分頁、Ctrl+Shift+C／Ctrl+V 複製貼上、Ctrl＋點擊開啟路徑。按 Ctrl+Shift+/ 看全部。
 
-燈號、活動面板與近況都和 macOS 一樣：在 Argus 分頁裡執行 `claude` 或 `agy` 時，它們的 hook 會透過 `argus.exe` 回報給 Argus。「跟隨終端機」配色只有 macOS 有。
+燈號、活動面板與近況都和 macOS 一樣：在 Argus 分頁裡執行 `claude`、`agy` 或 `codex` 時，它們的 hook 會透過 `argus.exe` 回報給 Argus。「跟隨終端機」配色只有 macOS 有。
 
 需求：
 
@@ -83,12 +87,12 @@ Windows 版每個分頁開 PowerShell（有裝 PowerShell 7 就用它），快�
 
 Argus 不會改你自己的 shell 或 agent 設定，只會寫入：
 
-- `~/.argus/`：存下的分頁、各專案近況紀錄（`recap.json`，有 agent 動作後才會建立）、Claude Code 狀態 hook，以及 zsh 包裝：先照常載入你的 zsh 設定，再只在 Argus 分頁裡替 `claude` 加上 hook。`~/.argus/agents.json` 只有你選「編輯自訂 agent」時才會建立。
+- `~/.argus/`：存下的分頁、各專案近況紀錄（`recap.json`，有 agent 動作後才會建立）、Claude Code 狀態 hook 與 Codex 通知腳本（`codex-notify.sh`），以及 zsh 包裝：先照常載入你的 zsh 設定，再只在 Argus 分頁裡替 `claude` 與 `codex` 加上 hook／覆寫參數。`~/.argus/agents.json` 只有你選「編輯自訂 agent」時才會建立。
 - `~/.gemini/config/plugins/argus/`：`agy` 的狀態外掛，只有裝了 `agy` 才會寫，在 Argus 以外不做任何事。
 - 專案的 `CLAUDE.md`：只有你在側欄按「加入交接規則」時才會寫。
 - 專案旁邊的 `<專案>-wt-N` 資料夾：只有你選擇用新的 Git worktree 開分頁時才會建立。
 
-Windows 版寫入的位置相同，都在 `%USERPROFILE%` 底下。沒有 shell 腳本與 zsh 包裝：`.argus\hooks.json` 讓 hook 直接呼叫 `argus.exe`，每個 PowerShell 分頁會定義 `claude` 函式帶上它。
+Windows 版寫入的位置相同，都在 `%USERPROFILE%` 底下。沒有 shell 腳本與 zsh 包裝：`.argus\hooks.json` 讓 Claude hook 直接呼叫 `argus.exe`，每個 PowerShell 分頁會定義 `claude` 與 `codex` 函式帶上它。
 
 ## 從原始碼 build
 
