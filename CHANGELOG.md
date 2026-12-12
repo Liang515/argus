@@ -6,6 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Old
 
 ## [Unreleased]
 
+## [0.1.46] - 2026-12-12
+
+### Added
+
+- **Codex launch from cross-tab review**: open a new tab (or an offline Codex tab) to review a reply with Codex via its initial CLI prompt, with reply-aware ordering that prioritizes other agents over the agent that wrote the reply.
+- Added `AGENTS.md` and clarified Codex support details (temporary `-c notify` shell wrapper behavior, `/new`/`/resume` availability, and status/activity limits) in both English and Traditional Chinese READMEs.
+
+### Fixed
+
+- **Eliminated horizontal text stretch on sidebar toggle/resize**: synchronously refit and flush xterm's WebGL render for the active tab before compositing, preventing WKWebView from stretching or compressing the previous frame when expanding or collapsing the sidebar.
+- **Codex status and approval detection**: keep screen-text approval detection active after the first completed turn, clear the red indicator cleanly when answering prompts (without clearing on arrow-key navigation), and avoid stuck yellow running lights on idle launches.
+
 ## [0.1.45] - 2026-12-12
 
 ### Added
