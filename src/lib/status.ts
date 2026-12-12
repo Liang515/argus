@@ -80,6 +80,11 @@ export function isPromptAnswer(data: string): boolean {
   return data.includes("\r") || /^[1-9]$/.test(data) || data === "\x1b";
 }
 
+/** Codex／終端機確認提示的回應（Enter、數字選項、y/n、Esc）；上下鍵移動與 Tab 不算。 */
+export function isCodexPromptAnswer(data: string): boolean {
+  return isPromptAnswer(data) || /^[yn]$/i.test(data);
+}
+
 const STATUS_TEXT: Record<Exclude<ClaudeStatus, "off">, MessageKey> = {
   idle: "status.idle",
   running: "status.running",

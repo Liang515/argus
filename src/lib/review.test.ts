@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  orderReviewTargetsForReply,
   PENDING_REVIEW_TTL_MS,
   pendingReviewStep,
   rankReviewTargets,
   reviewLaunchAgents,
+  reviewLaunchAgentsForReply,
+  reviewLaunchCommand,
   reviewPrompt,
 } from "./review";
 import type { Tab } from "./tabs";
@@ -96,7 +99,7 @@ describe("rankReviewTargets：沒有 agent 在跑的分頁", () => {
     expect(ranked[0]).toMatchObject({ offline: true, disabled: false, agent: "agy" });
   });
 
-  it("預設 agent 是 Codex（無法判斷就緒）時停用", () => {
+  it("預設 agent 是 Codex 時允許用初始提示詞啟動審查", () => {
     const ranked = rankReviewTargets(
       [current, tab("b", "/repo", "codex")],
       current,
@@ -105,7 +108,7 @@ describe("rankReviewTargets：沒有 agent 在跑的分頁", () => {
       {},
       ["claude", "codex"],
     );
-    expect(ranked[0]).toMatchObject({ offline: true, disabled: true, agent: "codex" });
+    expect(ranked[0]).toMatchObject({ offline: true, disabled: false, agent: "codex" });
   });
 
   it("預設 agent 沒安裝時改用第一個有安裝的", () => {
@@ -122,10 +125,79 @@ describe("rankReviewTargets：沒有 agent 在跑的分頁", () => {
 });
 
 describe("reviewLaunchAgents", () => {
-  it("只列出有安裝且能判斷就緒的 agent，維持安裝清單順序", () => {
-    expect(reviewLaunchAgents(["claude", "agy", "codex"])).toEqual(["claude", "agy"]);
-    expect(reviewLaunchAgents(["agy", "codex"])).toEqual(["agy"]);
-    expect(reviewLaunchAgents(["codex"])).toEqual([]);
+  it("列出有安裝且可啟動審查的 agent，維持安裝清單順序", () => {
+    expect(reviewLaunchAgents(["claude", "agy", "codex"])).toEqual(["claude", "agy", "codex"]);
+    expect(reviewLaunchAgents(["agy", "codex"])).toEqual(["agy", "codex"]);
+    expect(reviewLaunchAgents(["codex"])).toEqual(["codex"]);
+  });
+});
+
+describe("reviewLaunchAgentsForReply", () => {
+  it("有其他已安裝 agent 時，開新分頁只列不同於回覆來源的 agent", () => {
+    expect(reviewLaunchAgentsForReply(["claude", "agy", "codex"], "codex")).toEqual([
+      "claude",
+      "agy",
+    ]);
+    expect(reviewLaunchAgentsForReply(["claude", "agy", "codex"], "claude")).toEqual([
+      "agy",
+      "codex",
+    ]);
+  });
+
+  it("只安裝同一個 agent 或來源不明時保留原本清單", () => {
+    expect(reviewLaunchAgentsForReply(["codex"], "codex")).toEqual(["codex"]);
+    expect(reviewLaunchAgentsForReply(["claude", "codex"], "custom")).toEqual(["claude", "codex"]);
+  });
+});
+
+describe("orderReviewTargetsForReply", () => {
+  it("在線與 off 各自群組內，把不同於回覆來源的 agent 排前面", () => {
+    const current = tab("c", "/repo");
+    const tabs = [
+      current,
+      tab("t1", "/repo", "codex"),
+      tab("t2", "/repo", "agy"),
+      tab("t3", "/repo", "codex"),
+      tab("t4", "/repo", "claude"),
+    ];
+    const ranked = rankReviewTargets(
+      tabs,
+      current,
+      {},
+      { c: "done", t1: "done", t2: "idle", t3: "off", t4: "off" },
+      { t1: "codex", t2: "agy" },
+      ["claude", "agy", "codex"],
+    );
+    expect(ranked.map((r) => r.tab.id)).toEqual(["t1", "t2", "t3", "t4"]);
+
+    const forCodexReply = orderReviewTargetsForReply(ranked, "codex");
+    expect(forCodexReply.map((r) => r.tab.id)).toEqual(["t2", "t1", "t4", "t3"]);
+  });
+});
+
+describe("reviewLaunchCommand", () => {
+  it("Claude 與 Antigravity 維持原本啟動指令", () => {
+    expect(reviewLaunchCommand("claude", "/tmp/r.md", false)).toBe("claude");
+    expect(reviewLaunchCommand("agy", "C:\\tmp\\r.md", true)).toBe("agy");
+  });
+
+  it("Codex 在 macOS 用單引號包住提示詞並正確跳脫單引號", () => {
+    const cmd = reviewLaunchCommand("codex", "/tmp/o'neil dir/review-1.md", false);
+    expect(cmd.startsWith("codex '")).toBe(true);
+    expect(cmd.endsWith("'")).toBe(true);
+    expect(cmd).toContain(`"/tmp/o'\\''neil dir/review-1.md"`);
+  });
+
+  it("Codex 在 Windows 用 PowerShell 單引號且不內嵌雙引號", () => {
+    const cmd = reviewLaunchCommand(
+      "codex",
+      "C:\\Users\\Alice Smith\\Temp\\o'neil\\review-1.md",
+      true,
+    );
+    expect(cmd.startsWith("codex '")).toBe(true);
+    expect(cmd.endsWith("'")).toBe(true);
+    expect(cmd).not.toContain('"');
+    expect(cmd).toContain("C:\\Users\\Alice Smith\\Temp\\o''neil\\review-1.md");
   });
 });
 

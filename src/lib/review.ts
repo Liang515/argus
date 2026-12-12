@@ -1,9 +1,9 @@
 /**
- * 分頁互審（做法 C）：把某一則回覆存成系統暫存檔，切到另一個分頁並把指令＋路徑填進輸入框（不按 Enter）。
+ * 分頁互審（做法 C）：把某一則回覆存成系統暫存檔，交給另一個分頁審查。
  * 每次傳送都一樣是「請審查這份回覆」：B 審完 A，再把 B 的回覆送回 A 也是請 A 審查，來回幾次都同一套。
- * 這裡放純函式：候選分頁排序、提示詞組裝、以及「先啟動 agent 再填入」的判斷。
+ * 這裡放純函式：候選分頁排序、提示詞組裝與 Codex 啟動命令。
  */
-import { type AgentId, isAgentId, preferredAgent } from "./agents";
+import { AGENTS, type AgentId, isAgentId, preferredAgent } from "./agents";
 import { normalizePath } from "./collision";
 import { t } from "./i18n";
 import type { ClaudeStatus } from "./status";
@@ -13,18 +13,59 @@ import type { Tab } from "./tabs";
 export type ReviewDestination = { kind: "tab"; tabId: string } | { kind: "new"; agent: AgentId };
 
 /**
- * 能「先啟動再填入」的 agent：啟動後要有就緒訊號（燈號變待命）才知道何時能填。
- * Claude 靠 SessionStart hook、agy 靠畫面偵測；Codex 剛啟動沒有訊號，不列入。
+ * 可用來審查的 agent。Claude 與 agy 等就緒燈號後填入；Codex 用 CLI 初始提示詞啟動審查，
+ * 避免猜 Codex TUI 何時完成啟動。
  */
-const LAUNCHABLE: readonly AgentId[] = ["claude", "agy"];
+const LAUNCHABLE: readonly AgentId[] = ["claude", "agy", "codex"];
 
 export function canLaunchForReview(agent: AgentId): boolean {
   return LAUNCHABLE.includes(agent);
 }
 
-/** 審查選單「開新分頁用 X 審查」要列出的 agent（有安裝且能判斷就緒）。 */
+/** 審查選單「開新分頁用 X 審查」要列出的 agent（有安裝且能安全啟動審查）。 */
 export function reviewLaunchAgents(installed: AgentId[]): AgentId[] {
   return installed.filter(canLaunchForReview);
+}
+
+/** Codex 的 CLI 初始提示詞會直接開始一輪；依目前終端機 shell 引號規則包住完整提示詞。 */
+export function reviewLaunchCommand(agent: AgentId, filePath: string, windows: boolean): string {
+  if (agent !== "codex") return AGENTS[agent].start;
+  // PowerShell 5.1 傳給外部程式時不會跳脫參數內嵌的雙引號，因此 Windows 不額外替路徑加雙引號
+  const prompt = reviewPrompt(filePath, !windows);
+  const quoted = windows ? `'${prompt.replace(/'/g, "''")}'` : `'${prompt.replace(/'/g, "'\\''")}'`;
+  return `${AGENTS.codex.start} ${quoted}`;
+}
+
+/**
+ * 針對某則回覆調整「開新分頁」的審查 agent：
+ * 有安裝其他 agent 時優先只列其他 agent（互審通常不用同一個 agent 審自己）；
+ * 若只裝了同一個 agent，仍保留它以便用乾淨上下文獨立重審。
+ */
+export function reviewLaunchAgentsForReply(agents: AgentId[], replyAgent?: string): AgentId[] {
+  if (!isAgentId(replyAgent)) return agents;
+  const others = agents.filter((agent) => agent !== replyAgent);
+  return others.length > 0 ? others : agents;
+}
+
+/**
+ * 針對某則回覆調整既有分頁順序：維持「有 agent 在跑優先於 off」與分頁列順序，
+ * 在同群組內把不同於回覆來源 agent 的分頁排前面，避免首選又指回原本寫這則回覆的 agent。
+ */
+export function orderReviewTargetsForReply(
+  targets: ReviewTarget[],
+  replyAgent?: string,
+): ReviewTarget[] {
+  if (!isAgentId(replyAgent)) return targets;
+  return targets
+    .map((target, index) => ({ target, index }))
+    .sort((a, b) => {
+      if (a.target.offline !== b.target.offline) return a.target.offline ? 1 : -1;
+      const aSame = a.target.agent === replyAgent;
+      const bSame = b.target.agent === replyAgent;
+      if (aSame !== bSame) return aSame ? 1 : -1;
+      return a.index - b.index;
+    })
+    .map((x) => x.target);
 }
 
 /** 啟動 agent 後等待填入的審查指令；超過期限還沒就緒就放棄，不在之後突然填入。 */
@@ -59,9 +100,9 @@ export interface ReviewTarget {
   label: string;
   status: ClaudeStatus;
   agent: AgentId;
-  /** 燈號 off（沒有執行中的 agent）：點了會先啟動 agent，就緒後再填入 */
+  /** 燈號 off（沒有執行中的 agent）：點了會依 agent 啟動審查 */
   offline: boolean;
-  /** off 且預設 agent 無法判斷就緒（Codex）時停用 */
+  /** off 且無法安排啟動審查時停用 */
   disabled: boolean;
 }
 
@@ -112,10 +153,10 @@ export function rankReviewTargets(
 
 /**
  * 組成要填進目標分頁輸入框的單行指令（不帶換行，讓使用者確認後自己按 Enter）。
- * 路徑含空白時用雙引號包起，macOS 與 Windows 路徑（含反斜線）都能原樣保留。
+ * `quoteSpaces` 為真時，路徑含空白會用雙引號包起，macOS 與 Windows 路徑都能原樣保留。
  */
-export function reviewPrompt(filePath: string): string {
+export function reviewPrompt(filePath: string, quoteSpaces = true): string {
   const clean = filePath.replace(/[\r\n]+/g, "");
-  const path = /\s/.test(clean) ? `"${clean}"` : clean;
+  const path = quoteSpaces && /\s/.test(clean) ? `"${clean}"` : clean;
   return t("reply.reviewPrompt", { path });
 }

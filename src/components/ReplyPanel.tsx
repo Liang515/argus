@@ -5,7 +5,12 @@ import { AGENTS, type AgentId } from "../lib/agents";
 import { t, translateError } from "../lib/i18n";
 import { relativeTime } from "../lib/recap";
 import { nextOpenReply, type Reply, replyExcerpt } from "../lib/replies";
-import type { ReviewDestination, ReviewTarget } from "../lib/review";
+import {
+  orderReviewTargetsForReply,
+  type ReviewDestination,
+  type ReviewTarget,
+  reviewLaunchAgentsForReply,
+} from "../lib/review";
 import { MarkdownView } from "./MarkdownView";
 import { StatusDot } from "./TabBar";
 
@@ -32,7 +37,7 @@ export function ReplyPanel({
   light: boolean;
   /** 可送去審查的同專案分頁（已排序，有 agent 在跑的在前） */
   reviewTargets: ReviewTarget[];
-  /** 能開新分頁來審查的 agent（有安裝且能判斷就緒） */
+  /** 能開新分頁來審查的 agent（有安裝且可啟動審查） */
   reviewNewAgents: AgentId[];
   onSendReview: (reply: Reply, dest: ReviewDestination) => Promise<void>;
 }) {
@@ -111,8 +116,8 @@ export function ReplyPanel({
                 <div className="mb-2 flex items-center justify-between gap-2 select-none">
                   <ReviewMenuButton
                     reply={r}
-                    targets={reviewTargets}
-                    newAgents={reviewNewAgents}
+                    targets={orderReviewTargetsForReply(reviewTargets, r.agent)}
+                    newAgents={reviewLaunchAgentsForReply(reviewNewAgents, r.agent)}
                     onSend={onSendReview}
                   />
                 </div>
@@ -203,6 +208,9 @@ function ReviewMenuButton({
     }
   };
   const pick = (target: ReviewTarget) => send({ kind: "tab", tabId: target.tab.id });
+  const hasCodexLaunch =
+    newAgents.includes("codex") ||
+    targets.some((item) => item.offline && !item.disabled && item.agent === "codex");
 
   return (
     <div className="min-w-0">
@@ -250,7 +258,11 @@ function ReviewMenuButton({
                   key={agent}
                   type="button"
                   role="menuitem"
-                  title={t("reply.reviewNewTitle", { agent: agentLabel(agent) })}
+                  title={
+                    agent === "codex"
+                      ? t("reply.reviewNewCodexTitle")
+                      : t("reply.reviewNewTitle", { agent: agentLabel(agent) })
+                  }
                   onClick={() => void send({ kind: "new", agent })}
                   className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[12px] text-deck-text hover:bg-deck-hover"
                 >
@@ -264,7 +276,7 @@ function ReviewMenuButton({
           )}
           {(targets.length > 0 || newAgents.length > 0) && (
             <p className="mt-1 border-t border-deck-border/60 px-2.5 pt-1.5 pb-1 text-[11px] text-deck-muted">
-              {t("reply.reviewFooter")}
+              {t(hasCodexLaunch ? "reply.reviewFooterCodex" : "reply.reviewFooter")}
             </p>
           )}
         </div>
@@ -286,12 +298,14 @@ function ReviewTargetItem({
       role="menuitem"
       disabled={target.disabled}
       title={
-        target.offline && !target.disabled
-          ? t("reply.reviewWillLaunchTitle", {
-              path: target.tab.path,
-              agent: agentLabel(target.agent),
-            })
-          : target.tab.path
+        target.offline && !target.disabled && target.agent === "codex"
+          ? t("reply.reviewWillLaunchCodexTitle", { path: target.tab.path })
+          : target.offline && !target.disabled
+            ? t("reply.reviewWillLaunchTitle", {
+                path: target.tab.path,
+                agent: agentLabel(target.agent),
+              })
+            : target.tab.path
       }
       onClick={() => void onPick(target)}
       className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[12px] text-deck-text hover:bg-deck-hover disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent"

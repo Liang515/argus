@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { t } from "./i18n";
 import {
   backgroundSessionId,
+  isCodexPromptAnswer,
   isPromptAnswer,
   looksLikeAgyPermissionPrompt,
   looksLikeAgyReady,
@@ -85,6 +86,17 @@ describe("isPromptAnswer", () => {
     expect(isPromptAnswer("\x1b[A")).toBe(false);
     expect(isPromptAnswer("\t")).toBe(false);
     expect(isPromptAnswer("a")).toBe(false);
+  });
+});
+
+describe("isCodexPromptAnswer", () => {
+  it("除了 Enter／數字／Esc，也把 y/n 視為回應，方向鍵與 Tab 不算", () => {
+    expect(isCodexPromptAnswer("y")).toBe(true);
+    expect(isCodexPromptAnswer("N")).toBe(true);
+    expect(isCodexPromptAnswer("\r")).toBe(true);
+    expect(isCodexPromptAnswer("\x1b")).toBe(true);
+    expect(isCodexPromptAnswer("\x1b[B")).toBe(false);
+    expect(isCodexPromptAnswer("\t")).toBe(false);
   });
 });
 

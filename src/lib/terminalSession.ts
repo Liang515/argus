@@ -28,6 +28,7 @@ import {
   backgroundSessionId,
   type ClaudeStatus,
   DECK_OSC,
+  isCodexPromptAnswer,
   isPromptAnswer,
   looksLikeAgyPermissionPrompt,
   looksLikeAgyReady,
@@ -223,7 +224,14 @@ export class TerminalSession {
       return true;
     });
     this.term.onData((data) => {
-      if (!this.hooksSeen && this.status === "needs-input") this.setStatus("off");
+      if (this.status === "needs-input") {
+        if (this.agent === "codex") {
+          // Codex 沒有確認完成 hook：回答確認後清掉紅燈，方向鍵移動選項不提早清掉
+          if (isCodexPromptAnswer(data)) this.setStatus("off", "codex");
+        } else if (!this.hooksSeen) {
+          this.setStatus("off");
+        }
+      }
       // 回答了 agy 的確認就回到執行中，不必等指令跑完的 hook
       if (this.agyPromptShown && isPromptAnswer(data)) this.setStatus("running", "agy");
       if (this.running) this.send(data);
@@ -292,7 +300,37 @@ export class TerminalSession {
 
   fit() {
     if (!this.opened || this.element.clientWidth === 0) return;
+    const { cols, rows } = this.term;
     this.fitAddon.fit();
+    if (this.term.cols !== cols || this.term.rows !== rows) {
+      this.flushRender();
+    }
+  }
+
+  /**
+   * xterm 調整欄數時，WebglRenderer 會立刻改掉 canvas 的 CSS 寬度，但實際重繪排在下一個 rAF。
+   * WKWebView 在這 1 幀空檔會把舊畫布橫向拉長或壓縮到新寬度；趁瀏覽器合成前同步畫完這一幀，
+   * 同時取消排隊中的 rAF 避免重複繪製。
+   */
+  private flushRender() {
+    const debouncer = (
+      this.term as unknown as {
+        _core?: {
+          _renderService?: {
+            _renderDebouncer?: {
+              _animationFrame?: number;
+              _innerRefresh?: () => void;
+            };
+          };
+        };
+      }
+    )._core?._renderService?._renderDebouncer;
+    if (!debouncer || typeof debouncer._innerRefresh !== "function") return;
+    if (debouncer._animationFrame !== undefined) {
+      window.cancelAnimationFrame(debouncer._animationFrame);
+      debouncer._animationFrame = undefined;
+    }
+    debouncer._innerRefresh();
   }
 
   focus() {
@@ -381,8 +419,11 @@ export class TerminalSession {
   }
 
   /** 記下這個分頁接下來啟動的是哪個 agent（給沒有 hook 的 agent 標燈號用）。 */
-  launched(agent: AgentId) {
+  launched(agent: AgentId, running = false) {
     this.lastLaunched = agent;
+    // 只有真的帶著初始提示詞啟動（例如請新分頁 Codex 直接開始審查）才先標執行中；
+    // 一般開啟 codex / codex resume 會停在輸入框待命，不假裝執行中。
+    if (running) this.setStatus("running", agent);
   }
 
   /** 和 run 一樣，但 shell 還沒就緒時先排隊，等 prompt 出現後再送。 */
@@ -476,7 +517,9 @@ export class TerminalSession {
     const watching = Date.now() < this.resumeWatchUntil;
     // agy 沒有「等待確認」的 hook 事件：agy 在跑時仍要看畫面有沒有跳出確認選單
     const agy = this.hooksSeen && this.agent === "agy";
-    if (this.hooksSeen && !watching && !agy && this.readyQueue.isReady) {
+    // Codex 沒有等待確認 hook：即使已收過完成通知，也繼續從畫面文字偵測確認提示。
+    const codex = this.agent === "codex" || (!this.hooksSeen && this.lastLaunched === "codex");
+    if (this.hooksSeen && !watching && !agy && !codex && this.readyQueue.isReady) {
       this.term.write(bytes);
       return;
     }
@@ -494,12 +537,12 @@ export class TerminalSession {
         void this.attachWhenShellIsBack(id);
       }
     }
-    if (this.hooksSeen) return;
+    if (this.hooksSeen && !codex) return;
     const plain = (this.tail + chunk).slice(-FALLBACK_TAIL * 2);
     if (looksLikePermissionPrompt(plain)) {
-      this.setStatus("needs-input", this.lastLaunched);
+      this.setStatus("needs-input", codex ? "codex" : this.lastLaunched);
       this.tail = "";
-    } else if (this.status === "off" && looksLikeAgyReady(plain)) {
+    } else if (this.status === "off" && !this.hooksSeen && looksLikeAgyReady(plain)) {
       // agy 剛開、還沒對話：hook 還沒來，先亮待命灰燈（和 Claude 一啟動就亮一致）
       this.setStatus("idle", "agy");
       this.tail = "";

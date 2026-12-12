@@ -64,18 +64,23 @@ const zh = {
   "side.tabHandoff": "交接",
   "reply.empty": "agent 每次做完，對你說的話會留在這裡（最近 20 則，重開 Argus 也還在）。",
   "reply.review": "請其他分頁審查",
-  "reply.reviewTitle": "把回覆存成暫存檔，並將審查指令填進目標分頁輸入框（不自動送出）",
+  "reply.reviewTitle": "把回覆存成暫存檔，交給同專案的其他分頁或新 agent 審查",
   "reply.reviewNoTabs": "這個專案沒有其他分頁，可以用下面的選項開一個新分頁來審查。",
   "reply.reviewOffline": "未啟動 agent",
   "reply.reviewWillLaunch": "啟動 {agent}",
   "reply.reviewWillLaunchTitle":
     "{path}\n這個分頁沒有 agent 在跑：會先啟動 {agent}，就緒後再填入審查指令",
+  "reply.reviewWillLaunchCodexTitle":
+    "{path}\n這個分頁沒有 agent 在跑：會啟動 Codex 並立即開始審查",
   "reply.reviewNewTab": "開新分頁",
   "reply.reviewNewWith": "用 {agent} 審查",
   "reply.reviewNewTitle": "在同一個資料夾開新分頁並啟動 {agent}，就緒後填入審查指令",
+  "reply.reviewNewCodexTitle": "在同一個資料夾開新分頁並啟動 Codex，直接開始審查",
   "reply.reviewBusy":
     "那個分頁有程式在前景執行，但沒偵測到 agent（燈號未亮），無法自動填入。請改開新分頁審查",
   "reply.reviewFooter": "只會填入輸入框，確認後再按 Enter 送出",
+  "reply.reviewFooterCodex":
+    "既有分頁與 Claude／Antigravity 只填草稿；新啟動的 Codex 會直接開始審查",
   "reply.reviewPrompt": "請審查這份回覆：{path}",
   "reply.reviewFailed": "無法建立審查暫存檔：{err}",
   "act.empty": "Claude 或 Antigravity 開始工作後，這裡會即時顯示計畫和每一步動作。",
@@ -328,20 +333,26 @@ const en: Record<MessageKey, string> = {
     "Each time an agent finishes, what it told you stays here (the last 20, kept after Argus restarts).",
   "reply.review": "Ask another tab to review",
   "reply.reviewTitle":
-    "Save this reply to a temp file and fill a review prompt into the target tab (won't press Enter)",
+    "Save this reply to a temp file and ask another tab or a new agent in this project to review it",
   "reply.reviewNoTabs":
     "No other tabs in this project. Use an option below to review in a new tab.",
   "reply.reviewOffline": "No agent running",
   "reply.reviewWillLaunch": "Start {agent}",
   "reply.reviewWillLaunchTitle":
     "{path}\nNo agent is running in this tab: {agent} will start first, then the review prompt is filled in once it's ready",
+  "reply.reviewWillLaunchCodexTitle":
+    "{path}\nNo agent is running in this tab: Codex will start and begin the review right away",
   "reply.reviewNewTab": "New tab",
   "reply.reviewNewWith": "Review with {agent}",
   "reply.reviewNewTitle":
     "Open a new tab in the same folder, start {agent}, and fill in the review prompt once it's ready",
+  "reply.reviewNewCodexTitle":
+    "Open a new tab in the same folder, start Codex, and begin the review right away",
   "reply.reviewBusy":
     "A program is running in that tab but no agent was detected (no status light), so the prompt can't be filled in. Review in a new tab instead",
   "reply.reviewFooter": "Fills the input box only — press Enter there when ready",
+  "reply.reviewFooterCodex":
+    "Existing tabs, Claude, and Antigravity get a draft prompt; newly launched Codex starts right away",
   "reply.reviewPrompt": "Please review this reply: {path}",
   "reply.reviewFailed": "Couldn't create temp review file: {err}",
   "act.empty":

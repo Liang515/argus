@@ -52,6 +52,7 @@ import {
   type ReviewDestination,
   rankReviewTargets,
   reviewLaunchAgents,
+  reviewLaunchCommand,
   reviewPrompt,
 } from "./lib/review";
 import {
@@ -614,13 +615,23 @@ export default function App() {
     if (!stage) return;
     let frame = 0;
     const observer = new ResizeObserver(() => {
+      // 目前分頁在 ResizeObserver 裡同步 fit＋重繪：趕在這一幀合成前對齊新寬度與 WebGL 畫布，
+      // 避免側欄收合／展開時先閃過一幀被橫向拉長或壓縮的舊畫面；背景分頁留到下一幀調整。
+      const active = latest.current.activeId;
+      if (active) sessions.current.get(active)?.fit();
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
-        for (const s of sessions.current.values()) s.fit();
+        const current = latest.current.activeId;
+        for (const [id, s] of sessions.current) {
+          if (id !== current) s.fit();
+        }
       });
     });
     observer.observe(stage);
-    return () => observer.disconnect();
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
   }, []);
 
   /** 已開過就切過去，否則開新分頁。 */
@@ -1004,7 +1015,7 @@ export default function App() {
   const reviewNewAgents = useMemo(() => reviewLaunchAgents(installed), [installed]);
   /**
    * 送去審查：先把回覆寫成暫存檔。目標分頁有 agent 在跑就直接填入；
-   * 沒有（off）或要開新分頁時，先啟動 agent，等它亮待命燈再填入。都不按 Enter。
+   * 沒有（off）或要開新分頁時先啟動 agent；Codex 用 CLI 初始提示詞開始審查，其他 agent 等待待命燈再填入。
    */
   const sendForReview = useCallback(
     async (reply: Reply, dest: ReviewDestination) => {
@@ -1027,16 +1038,21 @@ export default function App() {
       setActiveId(target.id);
       const session = sessionFor(target);
       if (launch) {
+        if (launch === "codex") {
+          session.launched(launch, true);
+          session.runWhenReady(reviewLaunchCommand(launch, filePath, !isMac));
+          return;
+        }
+        session.launched(launch);
         pendingReviews.current.set(target.id, {
           prompt,
           agent: launch,
           expiresAt: Date.now() + PENDING_REVIEW_TTL_MS,
         });
-        session.launched(launch);
-        session.runWhenReady(AGENTS[launch].start);
+        session.runWhenReady(reviewLaunchCommand(launch, filePath, !isMac));
         return;
       }
-      // 下一幀目標分頁已顯示：先重算寬度再把指令填進輸入框（不按 Enter，由使用者確認送出）
+      // 已執行中的 agent：先重算寬度，再把指令填入輸入框；不按 Enter，由使用者確認送出。
       requestAnimationFrame(() => {
         session.fit();
         session.paste(prompt);
