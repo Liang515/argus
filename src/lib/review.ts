@@ -1,6 +1,7 @@
 /**
  * 分頁互審（做法 C）：把某一則回覆存成系統暫存檔，切到另一個分頁並把指令＋路徑填進輸入框（不按 Enter）。
- * 這裡放純函式：候選分頁排序、提示詞組裝、以及「送回原分頁」對應表的清理。
+ * 每次傳送都一樣是「請審查這份回覆」：B 審完 A，再把 B 的回覆送回 A 也是請 A 審查，來回幾次都同一套。
+ * 這裡放純函式：候選分頁排序、提示詞組裝、以及「先啟動 agent 再填入」的判斷。
  */
 import { type AgentId, isAgentId, preferredAgent } from "./agents";
 import { normalizePath } from "./collision";
@@ -8,12 +9,8 @@ import { t } from "./i18n";
 import type { ClaudeStatus } from "./status";
 import type { Tab } from "./tabs";
 
-export type ReviewMode = "review" | "feedback";
-
 /** 送去審查的目的地：既有分頁，或開一個同資料夾的新分頁並啟動指定 agent。 */
-export type ReviewDestination =
-  | { kind: "tab"; tabId: string; mode: ReviewMode }
-  | { kind: "new"; agent: AgentId };
+export type ReviewDestination = { kind: "tab"; tabId: string } | { kind: "new"; agent: AgentId };
 
 /**
  * 能「先啟動再填入」的 agent：啟動後要有就緒訊號（燈號變待命）才知道何時能填。
@@ -62,9 +59,6 @@ export interface ReviewTarget {
   label: string;
   status: ClaudeStatus;
   agent: AgentId;
-  sameProject: boolean;
-  /** 這個分頁曾把回覆送過來給目前分頁審查：排最前面，點擊後以「送回原分頁」提示詞送回 */
-  isOrigin: boolean;
   /** 燈號 off（沒有執行中的 agent）：點了會先啟動 agent，就緒後再填入 */
   offline: boolean;
   /** off 且預設 agent 無法判斷就緒（Codex）時停用 */
@@ -72,10 +66,9 @@ export interface ReviewTarget {
 }
 
 /**
- * 列出可送去審查的其他分頁：
- * 1. 曾送回覆給目前分頁的原分頁（送回原分頁）排最前
- * 2. 同專案優先於其他專案（Windows 上忽略斜線與大小寫）
- * 3. 同組內有啟動 agent 的排在 off 前面，其餘維持分頁列原本順序
+ * 列出可送去審查的其他分頁：只列同專案（同資料夾，Windows 上忽略斜線與大小寫），
+ * 審查幾乎都在同專案內進行，其他專案的分頁不列出。
+ * 有啟動 agent 的排在 off 前面，其餘維持分頁列原本順序。
  * off 的分頁標示成它的預設 agent（點了會啟動它）。
  */
 export function rankReviewTargets(
@@ -84,19 +77,18 @@ export function rankReviewTargets(
   labels: Record<string, string>,
   statuses: Record<string, ClaudeStatus>,
   runningAgents: Record<string, AgentId>,
-  originTabId: string | null,
   installed: AgentId[],
 ): ReviewTarget[] {
   const currentPath = normalizePath(current.path).replace(/\/+$/, "");
+  const samePath = (tab: Tab) => normalizePath(tab.path).replace(/\/+$/, "") === currentPath;
   const items = tabs
-    .filter((tab) => tab.id !== current.id)
+    .filter((tab) => tab.id !== current.id && samePath(tab))
     .map((tab, index) => {
       const status = statuses[tab.id] ?? "off";
       const offline = status === "off";
       const agent: AgentId = offline
         ? preferredAgent(tab.agent, installed)
         : (runningAgents[tab.id] ?? (isAgentId(tab.agent) ? tab.agent : "claude"));
-      const tabPath = normalizePath(tab.path).replace(/\/+$/, "");
       return {
         index,
         target: {
@@ -104,8 +96,6 @@ export function rankReviewTargets(
           label: labels[tab.id] ?? tab.path,
           status,
           agent,
-          sameProject: tabPath === currentPath,
-          isOrigin: originTabId !== null && tab.id === originTabId,
           offline,
           disabled: offline && !canLaunchForReview(agent),
         } satisfies ReviewTarget,
@@ -113,8 +103,6 @@ export function rankReviewTargets(
     });
 
   items.sort((a, b) => {
-    if (a.target.isOrigin !== b.target.isOrigin) return a.target.isOrigin ? -1 : 1;
-    if (a.target.sameProject !== b.target.sameProject) return a.target.sameProject ? -1 : 1;
     if (a.target.offline !== b.target.offline) return a.target.offline ? 1 : -1;
     return a.index - b.index;
   });
@@ -126,25 +114,8 @@ export function rankReviewTargets(
  * 組成要填進目標分頁輸入框的單行指令（不帶換行，讓使用者確認後自己按 Enter）。
  * 路徑含空白時用雙引號包起，macOS 與 Windows 路徑（含反斜線）都能原樣保留。
  */
-export function reviewPrompt(filePath: string, mode: ReviewMode): string {
+export function reviewPrompt(filePath: string): string {
   const clean = filePath.replace(/[\r\n]+/g, "");
   const path = /\s/.test(clean) ? `"${clean}"` : clean;
-  return t(mode === "feedback" ? "reply.feedbackPrompt" : "reply.reviewPrompt", { path });
-}
-
-/** 關掉某個分頁時，清掉以它為審查者或原分頁的紀錄，避免殘留失效 id。 */
-export function pruneReviewOrigins(
-  origins: Record<string, string>,
-  closedId: string,
-): Record<string, string> {
-  let changed = false;
-  const next: Record<string, string> = {};
-  for (const [reviewer, origin] of Object.entries(origins)) {
-    if (reviewer === closedId || origin === closedId) {
-      changed = true;
-      continue;
-    }
-    next[reviewer] = origin;
-  }
-  return changed ? next : origins;
+  return t("reply.reviewPrompt", { path });
 }

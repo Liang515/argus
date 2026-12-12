@@ -49,7 +49,6 @@ import {
   PENDING_REVIEW_TTL_MS,
   type PendingReview,
   pendingReviewStep,
-  pruneReviewOrigins,
   type ReviewDestination,
   rankReviewTargets,
   reviewLaunchAgents,
@@ -170,8 +169,6 @@ export default function App() {
   const [activities, setActivities] = useState<Record<string, ActivityState>>({});
   // 每個專案（路徑）收到新回覆的次數，側欄「回覆」據此重新讀檔
   const [replySignals, setReplySignals] = useState<Record<string, number>>({});
-  // 分頁互審：記住每個審查者分頁是從哪個原分頁送來的（審查完可一鍵送回原分頁）
-  const [reviewOrigins, setReviewOrigins] = useState<Record<string, string>>({});
   // 為了審查而啟動 agent 的分頁：等它亮待命燈再把審查指令填進輸入框
   const pendingReviews = useRef(new Map<string, PendingReview>());
   // 撞檔警示：每次重算都用當下時間；clock 只是讓警示在沒有新動作時也能到時熄掉
@@ -686,7 +683,6 @@ export default function App() {
     setStatuses(({ [id]: _closed, ...rest }) => rest);
     setActivities(({ [id]: _gone, ...rest }) => rest);
     setHandoffs(({ [id]: _gone, ...rest }) => rest);
-    setReviewOrigins((prev) => pruneReviewOrigins(prev, id));
     pendingReviews.current.delete(id);
     setActiveId(activeAfterClose(current, id, active));
   }, []);
@@ -968,17 +964,9 @@ export default function App() {
   const reviewTargets = useMemo(
     () =>
       activeTab
-        ? rankReviewTargets(
-            tabs,
-            activeTab,
-            labels,
-            statuses,
-            runningAgents,
-            reviewOrigins[activeTab.id] ?? null,
-            installed,
-          )
+        ? rankReviewTargets(tabs, activeTab, labels, statuses, runningAgents, installed)
         : [],
-    [activeTab, tabs, labels, statuses, runningAgents, reviewOrigins, installed],
+    [activeTab, tabs, labels, statuses, runningAgents, installed],
   );
   const reviewNewAgents = useMemo(() => reviewLaunchAgents(installed), [installed]);
   /**
@@ -1001,11 +989,8 @@ export default function App() {
         launch = preferredAgent(existing.agent, inst);
       }
       const filePath = await invoke<string>("reply_write_temp", { text: reply.text });
-      const prompt = reviewPrompt(filePath, dest.kind === "tab" ? dest.mode : "review");
+      const prompt = reviewPrompt(filePath);
       const target = existing ?? insertTabAfter(source, source.path, launch ?? undefined);
-      if (target.id !== source.id) {
-        setReviewOrigins((prev) => ({ ...prev, [target.id]: source.id }));
-      }
       setActiveId(target.id);
       const session = sessionFor(target);
       if (launch) {

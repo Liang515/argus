@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { ChevronDown, CornerUpLeft, Plus, SendHorizontal } from "lucide-react";
+import { ChevronDown, Plus, SendHorizontal } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AGENTS, type AgentId } from "../lib/agents";
 import { t, translateError } from "../lib/i18n";
@@ -30,7 +30,7 @@ export function ReplyPanel({
   /** 有新回覆時會變，重新讀檔 */
   signal: number;
   light: boolean;
-  /** 可送去審查的其他分頁（已排序，原分頁與同專案在前） */
+  /** 可送去審查的同專案分頁（已排序，有 agent 在跑的在前） */
   reviewTargets: ReviewTarget[];
   /** 能開新分頁來審查的 agent（有安裝且能判斷就緒） */
   reviewNewAgents: AgentId[];
@@ -202,15 +202,7 @@ function ReviewMenuButton({
       setSending(false);
     }
   };
-  const pick = (target: ReviewTarget) =>
-    send({ kind: "tab", tabId: target.tab.id, mode: target.isOrigin ? "feedback" : "review" });
-
-  const origin = targets[0]?.isOrigin ? targets[0] : null;
-  const rest = origin ? targets.slice(1) : targets;
-  const sameProject = rest.filter((item) => item.sameProject);
-  const otherProjects = rest.filter((item) => !item.sameProject);
-  const showGroupLabels =
-    (sameProject.length > 0 && otherProjects.length > 0) || (origin !== null && rest.length > 0);
+  const pick = (target: ReviewTarget) => send({ kind: "tab", tabId: target.tab.id });
 
   return (
     <div className="min-w-0">
@@ -243,44 +235,9 @@ function ReviewMenuButton({
           {targets.length === 0 && (
             <p className="px-2.5 py-2 text-[11.5px] text-deck-muted">{t("reply.reviewNoTabs")}</p>
           )}
-          {targets.length > 0 && (
-            <>
-              {origin && (
-                <>
-                  <p className="flex items-center gap-1 px-2.5 pt-1 pb-0.5 text-[11px] font-medium text-deck-accent">
-                    <CornerUpLeft size={11} />
-                    {t("reply.reviewReturn")}
-                  </p>
-                  <ReviewTargetItem target={origin} onPick={pick} />
-                  {rest.length > 0 && <div className="my-1 border-t border-deck-border/70" />}
-                </>
-              )}
-              {sameProject.length > 0 && (
-                <>
-                  {showGroupLabels && (
-                    <p className="px-2.5 pt-1 pb-0.5 text-[11px] text-deck-muted">
-                      {t("reply.reviewSameProject")}
-                    </p>
-                  )}
-                  {sameProject.map((item) => (
-                    <ReviewTargetItem key={item.tab.id} target={item} onPick={pick} />
-                  ))}
-                </>
-              )}
-              {otherProjects.length > 0 && (
-                <>
-                  {showGroupLabels && (
-                    <p className="px-2.5 pt-1 pb-0.5 text-[11px] text-deck-muted">
-                      {t("reply.reviewOtherProjects")}
-                    </p>
-                  )}
-                  {otherProjects.map((item) => (
-                    <ReviewTargetItem key={item.tab.id} target={item} onPick={pick} />
-                  ))}
-                </>
-              )}
-            </>
-          )}
+          {targets.map((item) => (
+            <ReviewTargetItem key={item.tab.id} target={item} onPick={pick} />
+          ))}
           {newAgents.length > 0 && (
             <>
               {targets.length > 0 && <div className="my-1 border-t border-deck-border/70" />}

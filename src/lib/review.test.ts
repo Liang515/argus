@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   PENDING_REVIEW_TTL_MS,
   pendingReviewStep,
-  pruneReviewOrigins,
   rankReviewTargets,
   reviewLaunchAgents,
   reviewPrompt,
@@ -12,7 +11,7 @@ import type { Tab } from "./tabs";
 const tab = (id: string, path: string, agent?: string): Tab => ({ id, path, agent });
 
 describe("rankReviewTargets", () => {
-  it("排除自己，依「原分頁 → 同專案 → 其他專案」排序，且同組內把 off 排在後面", () => {
+  it("排除自己與其他專案，off 排在後面，其餘維持分頁列順序", () => {
     const current = tab("t2", "/repo/argus");
     const tabs = [
       tab("t1", "/repo/other"),
@@ -31,38 +30,22 @@ describe("rankReviewTargets", () => {
     } as const;
     const runningAgents = { t1: "claude", t4: "agy", t5: "codex" } as const;
 
-    const ranked = rankReviewTargets(tabs, current, labels, statuses, runningAgents, "t1", [
+    const ranked = rankReviewTargets(tabs, current, labels, statuses, runningAgents, [
       "claude",
       "agy",
     ]);
-    expect(ranked.map((r) => r.tab.id)).toEqual(["t1", "t4", "t3", "t5"]);
+    expect(ranked.map((r) => r.tab.id)).toEqual(["t4", "t3"]);
     expect(ranked[0]).toMatchObject({
-      label: "other",
-      isOrigin: true,
-      sameProject: false,
-      disabled: false,
-      agent: "claude",
-    });
-    expect(ranked[1]).toMatchObject({
       label: "argus ③",
-      isOrigin: false,
-      sameProject: true,
       disabled: false,
       agent: "agy",
     });
-    expect(ranked[2]).toMatchObject({
+    expect(ranked[1]).toMatchObject({
       label: "argus ②",
-      sameProject: true,
       offline: true,
       disabled: false,
       status: "off",
       agent: "claude",
-    });
-    expect(ranked[3]).toMatchObject({
-      label: "other2",
-      sameProject: false,
-      disabled: false,
-      agent: "codex",
     });
   });
 
@@ -75,11 +58,25 @@ describe("rankReviewTargets", () => {
       { a: "Argus", b: "Argus ②" },
       { a: "done", b: "idle" },
       { b: "claude" },
-      null,
       ["claude"],
     );
     expect(ranked).toHaveLength(1);
-    expect(ranked[0].sameProject).toBe(true);
+    expect(ranked[0].tab.id).toBe("b");
+  });
+});
+
+describe("rankReviewTargets：沒有原分頁時", () => {
+  it("只列同專案的分頁", () => {
+    const current = tab("a", "/repo/argus");
+    const ranked = rankReviewTargets(
+      [current, tab("b", "/repo/other"), tab("c", "/repo/argus/")],
+      current,
+      {},
+      { b: "idle", c: "idle" },
+      { b: "claude", c: "claude" },
+      ["claude"],
+    );
+    expect(ranked.map((r) => r.tab.id)).toEqual(["c"]);
   });
 });
 
@@ -94,7 +91,6 @@ describe("rankReviewTargets：沒有 agent 在跑的分頁", () => {
       {},
       statuses,
       { b: "claude" },
-      null,
       ["claude", "agy"],
     );
     expect(ranked[0]).toMatchObject({ offline: true, disabled: false, agent: "agy" });
@@ -107,7 +103,6 @@ describe("rankReviewTargets：沒有 agent 在跑的分頁", () => {
       {},
       statuses,
       {},
-      null,
       ["claude", "codex"],
     );
     expect(ranked[0]).toMatchObject({ offline: true, disabled: true, agent: "codex" });
@@ -120,7 +115,6 @@ describe("rankReviewTargets：沒有 agent 在跑的分頁", () => {
       {},
       statuses,
       {},
-      null,
       ["claude"],
     );
     expect(ranked[0]).toMatchObject({ disabled: false, agent: "claude" });
@@ -152,21 +146,12 @@ describe("pendingReviewStep", () => {
 
 describe("reviewPrompt", () => {
   it("產生單行指令且不含換行，避免誤送出", () => {
-    const p1 = reviewPrompt("/var/folders/x/argus-review/review-1.md", "review");
+    const p1 = reviewPrompt("/var/folders/x/argus-review/review-1.md");
     expect(p1).toContain("/var/folders/x/argus-review/review-1.md");
     expect(p1).not.toMatch(/[\r\n]/);
 
-    const p2 = reviewPrompt("C:\\Users\\Alice Smith\\Temp\\review-1.md", "feedback");
+    const p2 = reviewPrompt("C:\\Users\\Alice Smith\\Temp\\review-1.md");
     expect(p2).toContain('"C:\\Users\\Alice Smith\\Temp\\review-1.md"');
     expect(p2).not.toMatch(/[\r\n]/);
-    expect(p2).not.toBe(p1);
-  });
-});
-
-describe("pruneReviewOrigins", () => {
-  it("關掉分頁時移除以它為審查者或原分頁的紀錄", () => {
-    const origins = { tabB: "tabA", tabC: "tabB", tabE: "tabD" };
-    expect(pruneReviewOrigins(origins, "tabB")).toEqual({ tabE: "tabD" });
-    expect(pruneReviewOrigins(origins, "unknown")).toBe(origins);
   });
 });

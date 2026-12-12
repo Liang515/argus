@@ -63,10 +63,7 @@ const zh = {
   "reply.empty": "agent 每次做完，對你說的話會留在這裡（最近 20 則，重開 Argus 也還在）。",
   "reply.review": "請其他分頁審查",
   "reply.reviewTitle": "把回覆存成暫存檔，並將審查指令填進目標分頁輸入框（不自動送出）",
-  "reply.reviewReturn": "送回原分頁",
-  "reply.reviewSameProject": "同專案",
-  "reply.reviewOtherProjects": "其他專案",
-  "reply.reviewNoTabs": "目前沒有其他分頁，可以用下面的選項開一個新分頁來審查。",
+  "reply.reviewNoTabs": "這個專案沒有其他分頁，可以用下面的選項開一個新分頁來審查。",
   "reply.reviewOffline": "未啟動 agent",
   "reply.reviewWillLaunch": "啟動 {agent}",
   "reply.reviewWillLaunchTitle":
@@ -78,7 +75,6 @@ const zh = {
     "那個分頁有程式在前景執行，但沒偵測到 agent（燈號未亮），無法自動填入。請改開新分頁審查",
   "reply.reviewFooter": "只會填入輸入框，確認後再按 Enter 送出",
   "reply.reviewPrompt": "請審查這份回覆：{path}",
-  "reply.feedbackPrompt": "請參考這份審查意見：{path}",
   "reply.reviewFailed": "無法建立審查暫存檔：{err}",
   "act.empty": "Claude 或 Antigravity 開始工作後，這裡會即時顯示計畫和每一步動作。",
   "act.plan": "計畫",
@@ -329,10 +325,8 @@ const en: Record<MessageKey, string> = {
   "reply.review": "Ask another tab to review",
   "reply.reviewTitle":
     "Save this reply to a temp file and fill a review prompt into the target tab (won't press Enter)",
-  "reply.reviewReturn": "Send back to original tab",
-  "reply.reviewSameProject": "Same project",
-  "reply.reviewOtherProjects": "Other projects",
-  "reply.reviewNoTabs": "No other tabs are open. Use an option below to review in a new tab.",
+  "reply.reviewNoTabs":
+    "No other tabs in this project. Use an option below to review in a new tab.",
   "reply.reviewOffline": "No agent running",
   "reply.reviewWillLaunch": "Start {agent}",
   "reply.reviewWillLaunchTitle":
@@ -345,7 +339,6 @@ const en: Record<MessageKey, string> = {
     "A program is running in that tab but no agent was detected (no status light), so the prompt can't be filled in. Review in a new tab instead",
   "reply.reviewFooter": "Fills the input box only — press Enter there when ready",
   "reply.reviewPrompt": "Please review this reply: {path}",
-  "reply.feedbackPrompt": "Please address this review feedback: {path}",
   "reply.reviewFailed": "Couldn't create temp review file: {err}",
   "act.empty":
     "Once Claude or Antigravity starts working, its plan and each step show up here as they happen.",
