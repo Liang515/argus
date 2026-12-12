@@ -133,14 +133,21 @@ describe("reviewLaunchAgents", () => {
 });
 
 describe("reviewLaunchAgentsForReply", () => {
-  it("有其他已安裝 agent 時，開新分頁只列不同於回覆來源的 agent", () => {
+  it("開新分頁三種都列，只把回覆來源 agent 排到最後", () => {
     expect(reviewLaunchAgentsForReply(["claude", "agy", "codex"], "codex")).toEqual([
       "claude",
       "agy",
+      "codex",
     ]);
     expect(reviewLaunchAgentsForReply(["claude", "agy", "codex"], "claude")).toEqual([
       "agy",
       "codex",
+      "claude",
+    ]);
+    expect(reviewLaunchAgentsForReply(["claude", "agy", "codex"], "agy")).toEqual([
+      "claude",
+      "codex",
+      "agy",
     ]);
   });
 

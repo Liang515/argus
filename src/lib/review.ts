@@ -37,14 +37,16 @@ export function reviewLaunchCommand(agent: AgentId, filePath: string, windows: b
 }
 
 /**
- * 針對某則回覆調整「開新分頁」的審查 agent：
- * 有安裝其他 agent 時優先只列其他 agent（互審通常不用同一個 agent 審自己）；
- * 若只裝了同一個 agent，仍保留它以便用乾淨上下文獨立重審。
+ * 針對某則回覆調整「開新分頁」的審查 agent 順序：三種都列（不依回覆來源隱藏，
+ * 分頁中途換 agent 時才不會讓選項看似消失），只把寫這則回覆的 agent 排到最後。
+ * 同一個 agent 開新分頁是乾淨的上下文，仍可做獨立重審，只是優先推薦其他 agent。
  */
 export function reviewLaunchAgentsForReply(agents: AgentId[], replyAgent?: string): AgentId[] {
   if (!isAgentId(replyAgent)) return agents;
-  const others = agents.filter((agent) => agent !== replyAgent);
-  return others.length > 0 ? others : agents;
+  return [
+    ...agents.filter((agent) => agent !== replyAgent),
+    ...agents.filter((agent) => agent === replyAgent),
+  ];
 }
 
 /**
