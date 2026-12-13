@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Old
 
 ## [Unreleased]
 
+## [0.1.47] - 2026-12-13
+
 ### Changed
 
 - **Review menu always lists every installed agent**: "open a new tab" no longer hides the agent that wrote the reply; it is listed last instead, so the options stay put when a tab switches agents and a fresh-context self-review is still available.
