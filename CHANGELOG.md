@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Old
 
 ## [Unreleased]
 
+## [0.1.49] - 2026-12-13
+
 ### Changed
 
 - **"This tab" moves to the top of the review menu** when the current tab runs a different agent from the one that wrote the reply (for example, you read agy's answer and switch to a Claude tab to review it). Other tabs are listed below under "Other tabs".
