@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Old
 
 ## [Unreleased]
 
+## [0.1.48] - 2026-12-13
+
 ### Added
 
 - **Review in the current tab**: the review menu (now labeled "Send for review") has a "This tab" entry, so after asking in another tab you can switch to your reviewing tab and send the reply there without switching back.
