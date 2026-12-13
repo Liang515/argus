@@ -66,6 +66,7 @@ const zh = {
   "reply.review": "送去審查",
   "reply.reviewTitle": "把回覆存成暫存檔，交給這個分頁、同專案的其他分頁或新 agent 審查",
   "reply.reviewHere": "這個分頁",
+  "reply.reviewOtherTabs": "其他分頁",
   "reply.reviewNoTabs": "這個專案沒有其他分頁，可以在這個分頁審查，或開一個新分頁。",
   "reply.reviewOffline": "未啟動 agent",
   "reply.reviewWillLaunch": "啟動 {agent}",
@@ -336,6 +337,7 @@ const en: Record<MessageKey, string> = {
   "reply.reviewTitle":
     "Save this reply to a temp file and ask this tab, another tab in this project, or a new agent to review it",
   "reply.reviewHere": "This tab",
+  "reply.reviewOtherTabs": "Other tabs",
   "reply.reviewNoTabs":
     "No other tabs in this project. Review in this tab or open a new one below.",
   "reply.reviewOffline": "No agent running",

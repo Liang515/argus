@@ -7,6 +7,7 @@ import { relativeTime } from "../lib/recap";
 import { nextOpenReply, type Reply, replyExcerpt } from "../lib/replies";
 import {
   orderReviewTargetsForReply,
+  preferCurrentReviewTarget,
   type ReviewDestination,
   type ReviewTarget,
   reviewErrorText,
@@ -215,6 +216,7 @@ function ReviewMenuButton({
     }
   };
   const pick = (target: ReviewTarget) => send({ kind: "tab", tabId: target.tab.id });
+  const currentFirst = preferCurrentReviewTarget(current, reply.agent);
   const hasCodexLaunch =
     newAgents.includes("codex") ||
     [...targets, ...(current ? [current] : [])].some(
@@ -249,20 +251,45 @@ function ReviewMenuButton({
           }}
           className="fixed z-40 max-h-[60vh] overflow-y-auto rounded-lg border border-deck-border bg-deck-panel p-1 shadow-xl"
         >
-          {targets.length === 0 && (
-            <p className="px-2.5 py-2 text-[11.5px] text-deck-muted">{t("reply.reviewNoTabs")}</p>
-          )}
-          {targets.map((item) => (
-            <ReviewTargetItem key={item.tab.id} target={item} onPick={pick} />
-          ))}
-          {current && (
+          {currentFirst && current ? (
             <>
-              <div className="my-1 border-t border-deck-border/70" />
               <p className="flex items-center gap-1 px-2.5 pt-1 pb-0.5 text-[11px] text-deck-muted">
                 <CornerDownLeft size={11} />
                 {t("reply.reviewHere")}
               </p>
               <ReviewTargetItem target={current} onPick={pick} />
+              {targets.length > 0 && (
+                <>
+                  <div className="my-1 border-t border-deck-border/70" />
+                  <p className="px-2.5 pt-1 pb-0.5 text-[11px] text-deck-muted">
+                    {t("reply.reviewOtherTabs")}
+                  </p>
+                  {targets.map((item) => (
+                    <ReviewTargetItem key={item.tab.id} target={item} onPick={pick} />
+                  ))}
+                </>
+              )}
+            </>
+          ) : (
+            <>
+              {targets.length === 0 && (
+                <p className="px-2.5 py-2 text-[11.5px] text-deck-muted">
+                  {t("reply.reviewNoTabs")}
+                </p>
+              )}
+              {targets.map((item) => (
+                <ReviewTargetItem key={item.tab.id} target={item} onPick={pick} />
+              ))}
+              {current && (
+                <>
+                  <div className="my-1 border-t border-deck-border/70" />
+                  <p className="flex items-center gap-1 px-2.5 pt-1 pb-0.5 text-[11px] text-deck-muted">
+                    <CornerDownLeft size={11} />
+                    {t("reply.reviewHere")}
+                  </p>
+                  <ReviewTargetItem target={current} onPick={pick} />
+                </>
+              )}
             </>
           )}
           {newAgents.length > 0 && (

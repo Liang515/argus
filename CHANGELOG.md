@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Old
 
 ## [Unreleased]
 
+### Changed
+
+- **"This tab" moves to the top of the review menu** when the current tab runs a different agent from the one that wrote the reply (for example, you read agy's answer and switch to a Claude tab to review it). Other tabs are listed below under "Other tabs".
+
+### Fixed
+
+- **Your own Codex `notify` command runs again inside Argus**: Argus's temporary `-c notify=...` override used to replace the `notify` in `config.toml`. Argus now reads `notify` from `CODEX_HOME/config.toml` (or `~/.codex/config.toml`) when a turn completes and launches it in the background with the same JSON event. The config file is not modified; a `notify` set only in a Codex profile is not detected yet.
+
 ## [0.1.48] - 2026-12-13
 
 ### Added

@@ -94,6 +94,102 @@ pub fn codex_osc_messages(
     out
 }
 
+/// 防止使用者的 Codex `notify` 命令間接再觸發 Argus hook 造成無限遞迴。
+const CODEX_USER_NOTIFY_GUARD_ENV: &str = "ARGUS_CODEX_USER_NOTIFY_ACTIVE";
+
+/// 找出 Codex 的 `config.toml` 路徑：優先用非空的 `CODEX_HOME`，否則退回 `~/.codex/config.toml`。
+fn codex_config_path(
+    codex_home: Option<&std::ffi::OsStr>,
+    home: Option<&std::path::Path>,
+) -> Option<std::path::PathBuf> {
+    if let Some(dir) = codex_home.filter(|v| !v.is_empty()) {
+        return Some(std::path::PathBuf::from(dir).join("config.toml"));
+    }
+    home.map(|dir| dir.join(".codex").join("config.toml"))
+}
+
+/// 解析 Codex `config.toml` 頂層的 `notify` 陣列：所有項目必須都是字串且命令不可為空。
+fn parse_codex_user_notify(contents: &str) -> Vec<String> {
+    let Ok(value) = contents.parse::<toml::Value>() else {
+        return Vec::new();
+    };
+    let Some(items) = value.get("notify").and_then(toml::Value::as_array) else {
+        return Vec::new();
+    };
+    let Some(argv) = items
+        .iter()
+        .map(|v| v.as_str().map(str::to_owned))
+        .collect::<Option<Vec<_>>>()
+    else {
+        return Vec::new();
+    };
+    if argv.first().is_some_and(|program| !program.is_empty()) {
+        argv
+    } else {
+        Vec::new()
+    }
+}
+
+fn read_codex_user_notify(
+    codex_home: Option<&std::ffi::OsStr>,
+    home: Option<&std::path::Path>,
+) -> Vec<String> {
+    let Some(config) = codex_config_path(codex_home, home) else {
+        return Vec::new();
+    };
+    let Ok(contents) = std::fs::read_to_string(config) else {
+        return Vec::new();
+    };
+    parse_codex_user_notify(&contents)
+}
+
+/// 非阻塞啟動使用者的 Codex `notify` 命令，保持 Codex 單一 JSON 參數慣例。
+/// 透過 `sys::command` 避免 Windows 閃出主控台視窗，並將標準串流導向 null：
+/// macOS 的 `codex-notify.sh` 會擷取 `--hook-codex` 的 stdout 轉成 OSC 7777，
+/// 隔離串流才能避免汙染終端機，也不會讓 `$(...)` 卡住等使用者命令結束。
+fn spawn_codex_user_notify_argv(argv: &[String], payload: &str) -> Option<std::process::Child> {
+    let (program, args) = argv.split_first()?;
+    if program.is_empty() {
+        return None;
+    }
+    crate::sys::command(program)
+        .args(args)
+        .arg(payload)
+        .env(CODEX_USER_NOTIFY_GUARD_ENV, "1")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok()
+}
+
+fn run_codex_user_notify_with(
+    guard: Option<&std::ffi::OsStr>,
+    codex_home: Option<&std::ffi::OsStr>,
+    home: Option<&std::path::Path>,
+    payload: &str,
+) -> Option<std::process::Child> {
+    if guard.is_some() {
+        return None;
+    }
+    let argv = read_codex_user_notify(codex_home, home);
+    spawn_codex_user_notify_argv(&argv, payload)
+}
+
+/// 在 hook 執行當下讀取使用者 `CODEX_HOME/config.toml`（或 `~/.codex/config.toml`）的 `notify` 命令並背景啟動，
+/// 尊重分頁 shell 的 `CODEX_HOME` 與即時設定變更，且不阻塞 Argus 自己的燈號與回覆儲存。
+fn run_codex_user_notify(payload: &str) {
+    let guard = std::env::var_os(CODEX_USER_NOTIFY_GUARD_ENV);
+    let codex_home = std::env::var_os("CODEX_HOME");
+    let home = dirs::home_dir();
+    let _ = run_codex_user_notify_with(
+        guard.as_deref(),
+        codex_home.as_deref(),
+        home.as_deref(),
+        payload,
+    );
+}
+
 /// `argus --hook-codex`（macOS `codex-notify.sh` 用）：讀 stdin 的 Codex notify JSON，
 /// 每行印出一則 OSC 7777 內容（無控制字元），並把回覆存進 `~/.argus/replies/`。
 pub fn hook_codex_main() {
@@ -106,6 +202,7 @@ pub fn hook_codex_main() {
     {
         return;
     }
+    run_codex_user_notify(&payload);
     let replies_dir = crate::replies::default_dir();
     let project = std::env::var(crate::replies::PROJECT_ENV).ok();
     for line in codex_osc_messages(&payload, replies_dir.as_deref(), project.as_deref()) {
@@ -150,8 +247,11 @@ pub fn hook_main(args: &[String]) {
     if args.first().map(String::as_str) == Some("codex") {
         if let Some(payload) = args.get(1)
             && payload.len() as u64 <= activity::MAX_PAYLOAD
-            && let (Ok(pipe), Ok(id)) = (std::env::var(PIPE_ENV), std::env::var(TAB_ENV))
         {
+            run_codex_user_notify(payload);
+            let (Ok(pipe), Ok(id)) = (std::env::var(PIPE_ENV), std::env::var(TAB_ENV)) else {
+                return;
+            };
             let project = std::env::var(crate::replies::PROJECT_ENV).ok();
             let osc = codex_osc_messages(
                 payload,
@@ -516,5 +616,137 @@ mod tests {
         // 非 agent-turn-complete 或非 JSON 不送任何訊號
         assert!(codex_osc_messages(r#"{"type":"other"}"#, None, None).is_empty());
         assert!(codex_osc_messages("not json", None, None).is_empty());
+    }
+
+    #[test]
+    fn codex_config_path_respects_non_empty_codex_home_and_falls_back_to_home() {
+        use std::ffi::OsStr;
+        use std::path::{Path, PathBuf};
+
+        let home = Path::new("/users/alice");
+        assert_eq!(
+            codex_config_path(Some(OsStr::new("/custom/codex")), Some(home)),
+            Some(PathBuf::from("/custom/codex").join("config.toml"))
+        );
+        // 空的 CODEX_HOME 不可落成相對路徑 ./config.toml，必須退回 ~/.codex/config.toml
+        assert_eq!(
+            codex_config_path(Some(OsStr::new("")), Some(home)),
+            Some(home.join(".codex").join("config.toml"))
+        );
+        assert_eq!(
+            codex_config_path(None, Some(home)),
+            Some(home.join(".codex").join("config.toml"))
+        );
+        assert_eq!(codex_config_path(None, None), None);
+    }
+
+    #[test]
+    fn parse_codex_user_notify_validates_string_array() {
+        assert_eq!(
+            parse_codex_user_notify(r#"notify = ["python3", "/path/notify.py", "--loud"]"#),
+            vec!["python3", "/path/notify.py", "--loud"]
+        );
+        // 未設定、空陣列、非陣列、含非字串、空命令、損壞 TOML 一律視為未設定
+        for raw in [
+            "",
+            "model = 'o3'",
+            "notify = []",
+            "notify = 'echo hi'",
+            "notify = [123, 'echo']",
+            "notify = ['echo', 42]",
+            "notify = ['', 'arg']",
+            "not valid toml [[[",
+        ] {
+            assert!(
+                parse_codex_user_notify(raw).is_empty(),
+                "expected empty for: {raw}"
+            );
+        }
+    }
+
+    #[test]
+    fn read_codex_user_notify_reads_from_codex_home_or_home() {
+        let dir = tempfile::tempdir().unwrap();
+        let custom = dir.path().join("custom-codex");
+        let home = dir.path().join("home");
+        std::fs::create_dir_all(&custom).unwrap();
+        std::fs::create_dir_all(home.join(".codex")).unwrap();
+        std::fs::write(custom.join("config.toml"), r#"notify = ["custom-cmd"]"#).unwrap();
+        std::fs::write(
+            home.join(".codex/config.toml"),
+            r#"notify = ["home-cmd", "-n"]"#,
+        )
+        .unwrap();
+
+        assert_eq!(
+            read_codex_user_notify(Some(custom.as_os_str()), Some(&home)),
+            vec!["custom-cmd"]
+        );
+        assert_eq!(
+            read_codex_user_notify(Some(std::ffi::OsStr::new("")), Some(&home)),
+            vec!["home-cmd", "-n"]
+        );
+        assert_eq!(
+            read_codex_user_notify(None, Some(&home)),
+            vec!["home-cmd", "-n"]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn spawn_codex_user_notify_passes_payload_and_sets_guard_without_leaking_stdio() {
+        let dir = tempfile::tempdir().unwrap();
+        let out_file = dir.path().join("received.txt");
+        let guard_file = dir.path().join("guard.txt");
+        let script = dir.path().join("notify.sh");
+        std::fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\necho 'noisy stdout that must not leak'\nprintf '%s|%s' \"$1\" \"$2\" > '{}'\nprintf '%s' \"${}\" > '{}'\n",
+                out_file.display(),
+                CODEX_USER_NOTIFY_GUARD_ENV,
+                guard_file.display(),
+            ),
+        )
+        .unwrap();
+        let payload = r#"{"type":"agent-turn-complete","last-assistant-message":"hi"}"#;
+        let argv = args(&["sh", &script.to_string_lossy(), "--tag"]);
+        let mut child = spawn_codex_user_notify_argv(&argv, payload).expect("spawn failed");
+        assert!(child.wait().unwrap().success());
+        assert_eq!(
+            std::fs::read_to_string(&out_file).unwrap(),
+            format!("--tag|{payload}")
+        );
+        assert_eq!(std::fs::read_to_string(&guard_file).unwrap(), "1");
+
+        // 不存在的命令失敗時靜默回傳 None，不 panic
+        assert!(
+            spawn_codex_user_notify_argv(&args(&["/nonexistent/argus-test-notify"]), payload)
+                .is_none()
+        );
+        assert!(spawn_codex_user_notify_argv(&[], payload).is_none());
+
+        // 已有遞迴防護旗標時不得再次啟動
+        let codex_home = dir.path().join("codex-home");
+        std::fs::create_dir_all(&codex_home).unwrap();
+        let config = format!("notify = ['sh', '{}', '--from-config']\n", script.display());
+        std::fs::write(codex_home.join("config.toml"), config).unwrap();
+        assert!(
+            run_codex_user_notify_with(
+                Some(std::ffi::OsStr::new("1")),
+                Some(codex_home.as_os_str()),
+                None,
+                payload,
+            )
+            .is_none()
+        );
+        let mut from_cfg =
+            run_codex_user_notify_with(None, Some(codex_home.as_os_str()), None, payload)
+                .expect("spawn from config failed");
+        assert!(from_cfg.wait().unwrap().success());
+        assert_eq!(
+            std::fs::read_to_string(&out_file).unwrap(),
+            format!("--from-config|{payload}")
+        );
     }
 }

@@ -5,6 +5,7 @@ import {
   orderReviewTargetsForReply,
   PENDING_REVIEW_TTL_MS,
   pendingReviewStep,
+  preferCurrentReviewTarget,
   ReviewBlockedError,
   rankReviewTargets,
   reviewErrorText,
@@ -202,6 +203,31 @@ describe("orderReviewTargetsForReply", () => {
 
     const forCodexReply = orderReviewTargetsForReply(ranked, "codex");
     expect(forCodexReply.map((r) => r.tab.id)).toEqual(["t2", "t1", "t4", "t3"]);
+  });
+});
+
+describe("preferCurrentReviewTarget", () => {
+  it("目前分頁可用且不同於回覆來源 agent 時，優先把這個分頁排到最上方", () => {
+    const claudeTab = currentReviewTarget(
+      tab("c", "/repo", "claude"),
+      { c: "repo" },
+      { c: "idle" },
+      { c: "claude" },
+      ["claude", "agy"],
+    );
+    expect(preferCurrentReviewTarget(claudeTab, "agy")).toBe(true);
+    expect(preferCurrentReviewTarget(claudeTab, "codex")).toBe(true);
+    expect(preferCurrentReviewTarget(claudeTab, "claude")).toBe(false);
+    expect(preferCurrentReviewTarget(claudeTab, "custom")).toBe(false);
+    expect(preferCurrentReviewTarget(undefined, "agy")).toBe(false);
+  });
+
+  it("目前分頁被停用時不提到最上方", () => {
+    const disabledTab = {
+      ...currentReviewTarget(tab("c", "/repo", "claude"), {}, {}, {}, ["claude"]),
+      disabled: true,
+    };
+    expect(preferCurrentReviewTarget(disabledTab, "agy")).toBe(false);
   });
 });
 
