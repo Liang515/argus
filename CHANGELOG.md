@@ -10,6 +10,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Old
 
 - **Review menu always lists every installed agent**: "open a new tab" no longer hides the agent that wrote the reply; it is listed last instead, so the options stay put when a tab switches agents and a fresh-context self-review is still available.
 
+### Fixed
+
+- **Clearer message when a review target tab is busy**: picking a tab that is running another program now shows only "a program is running in that tab…" instead of prefixing it with "Couldn't create temp review file: Error:".
+
 ## [0.1.46] - 2026-12-12
 
 ### Added

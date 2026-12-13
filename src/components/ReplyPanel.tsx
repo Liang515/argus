@@ -9,6 +9,7 @@ import {
   orderReviewTargetsForReply,
   type ReviewDestination,
   type ReviewTarget,
+  reviewErrorText,
   reviewLaunchAgentsForReply,
 } from "../lib/review";
 import { MarkdownView } from "./MarkdownView";
@@ -202,7 +203,7 @@ function ReviewMenuButton({
     try {
       await onSend(reply, dest);
     } catch (err) {
-      setError(t("reply.reviewFailed", { err: translateError(err) }));
+      setError(reviewErrorText(err, (e) => t("reply.reviewFailed", { err: translateError(e) })));
     } finally {
       setSending(false);
     }

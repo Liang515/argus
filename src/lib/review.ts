@@ -9,6 +9,14 @@ import { t } from "./i18n";
 import type { ClaudeStatus } from "./status";
 import type { Tab } from "./tabs";
 
+/** 審查被擋下、但不是暫存檔出錯（例如目標分頁前景有其他程式）：訊息原樣顯示給使用者。 */
+export class ReviewBlockedError extends Error {}
+
+/** 送去審查失敗時要顯示的文字：被擋下就只顯示原因，其他錯誤才套「無法建立審查暫存檔」。 */
+export function reviewErrorText(err: unknown, failed: (err: unknown) => string): string {
+  return err instanceof ReviewBlockedError ? err.message : failed(err);
+}
+
 /** 送去審查的目的地：既有分頁，或開一個同資料夾的新分頁並啟動指定 agent。 */
 export type ReviewDestination = { kind: "tab"; tabId: string } | { kind: "new"; agent: AgentId };
 

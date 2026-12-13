@@ -3,7 +3,9 @@ import {
   orderReviewTargetsForReply,
   PENDING_REVIEW_TTL_MS,
   pendingReviewStep,
+  ReviewBlockedError,
   rankReviewTargets,
+  reviewErrorText,
   reviewLaunchAgents,
   reviewLaunchAgentsForReply,
   reviewLaunchCommand,
@@ -232,5 +234,17 @@ describe("reviewPrompt", () => {
     const p2 = reviewPrompt("C:\\Users\\Alice Smith\\Temp\\review-1.md");
     expect(p2).toContain('"C:\\Users\\Alice Smith\\Temp\\review-1.md"');
     expect(p2).not.toMatch(/[\r\n]/);
+  });
+});
+
+describe("reviewErrorText", () => {
+  const failed = (err: unknown) => `暫存檔失敗：${String(err)}`;
+
+  it("shows only the reason when the review is blocked", () => {
+    expect(reviewErrorText(new ReviewBlockedError("分頁正忙"), failed)).toBe("分頁正忙");
+  });
+
+  it("keeps the temp-file wording for other errors", () => {
+    expect(reviewErrorText("disk full", failed)).toBe("暫存檔失敗：disk full");
   });
 });

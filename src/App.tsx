@@ -49,6 +49,7 @@ import {
   PENDING_REVIEW_TTL_MS,
   type PendingReview,
   pendingReviewStep,
+  ReviewBlockedError,
   type ReviewDestination,
   rankReviewTargets,
   reviewLaunchAgents,
@@ -1029,7 +1030,7 @@ export default function App() {
       if (existing && (st[existing.id] ?? "off") === "off") {
         // 分頁正在跑別的程式（例如 vim）時不打斷它
         const busy = await invoke<boolean>("pty_is_busy", { id: existing.id }).catch(() => false);
-        if (busy) throw new Error(t("reply.reviewBusy"));
+        if (busy) throw new ReviewBlockedError(t("reply.reviewBusy"));
         launch = preferredAgent(existing.agent, inst);
       }
       const filePath = await invoke<string>("reply_write_temp", { text: reply.text });
