@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { ChevronDown, Plus, SendHorizontal } from "lucide-react";
+import { ChevronDown, CornerDownLeft, Plus, SendHorizontal } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AGENTS, type AgentId } from "../lib/agents";
 import { t, translateError } from "../lib/i18n";
@@ -29,6 +29,7 @@ export function ReplyPanel({
   signal,
   light,
   reviewTargets,
+  reviewCurrent,
   reviewNewAgents,
   onSendReview,
 }: {
@@ -38,6 +39,8 @@ export function ReplyPanel({
   light: boolean;
   /** 可送去審查的同專案分頁（已排序，有 agent 在跑的在前） */
   reviewTargets: ReviewTarget[];
+  /** 目前分頁本身：回覆是整個專案共用的，可能是別的分頁寫的，切回來就能直接請這個分頁審查 */
+  reviewCurrent?: ReviewTarget;
   /** 能開新分頁來審查的 agent（有安裝且可啟動審查） */
   reviewNewAgents: AgentId[];
   onSendReview: (reply: Reply, dest: ReviewDestination) => Promise<void>;
@@ -118,6 +121,7 @@ export function ReplyPanel({
                   <ReviewMenuButton
                     reply={r}
                     targets={orderReviewTargetsForReply(reviewTargets, r.agent)}
+                    current={reviewCurrent}
                     newAgents={reviewLaunchAgentsForReply(reviewNewAgents, r.agent)}
                     onSend={onSendReview}
                   />
@@ -136,11 +140,13 @@ export function ReplyPanel({
 function ReviewMenuButton({
   reply,
   targets,
+  current,
   newAgents,
   onSend,
 }: {
   reply: Reply;
   targets: ReviewTarget[];
+  current?: ReviewTarget;
   newAgents: AgentId[];
   onSend: (reply: Reply, dest: ReviewDestination) => Promise<void>;
 }) {
@@ -211,7 +217,9 @@ function ReviewMenuButton({
   const pick = (target: ReviewTarget) => send({ kind: "tab", tabId: target.tab.id });
   const hasCodexLaunch =
     newAgents.includes("codex") ||
-    targets.some((item) => item.offline && !item.disabled && item.agent === "codex");
+    [...targets, ...(current ? [current] : [])].some(
+      (item) => item.offline && !item.disabled && item.agent === "codex",
+    );
 
   return (
     <div className="min-w-0">
@@ -247,9 +255,19 @@ function ReviewMenuButton({
           {targets.map((item) => (
             <ReviewTargetItem key={item.tab.id} target={item} onPick={pick} />
           ))}
+          {current && (
+            <>
+              <div className="my-1 border-t border-deck-border/70" />
+              <p className="flex items-center gap-1 px-2.5 pt-1 pb-0.5 text-[11px] text-deck-muted">
+                <CornerDownLeft size={11} />
+                {t("reply.reviewHere")}
+              </p>
+              <ReviewTargetItem target={current} onPick={pick} />
+            </>
+          )}
           {newAgents.length > 0 && (
             <>
-              {targets.length > 0 && <div className="my-1 border-t border-deck-border/70" />}
+              <div className="my-1 border-t border-deck-border/70" />
               <p className="flex items-center gap-1 px-2.5 pt-1 pb-0.5 text-[11px] text-deck-muted">
                 <Plus size={11} />
                 {t("reply.reviewNewTab")}
@@ -275,7 +293,7 @@ function ReviewMenuButton({
               ))}
             </>
           )}
-          {(targets.length > 0 || newAgents.length > 0) && (
+          {(targets.length > 0 || current || newAgents.length > 0) && (
             <p className="mt-1 border-t border-deck-border/60 px-2.5 pt-1.5 pb-1 text-[11px] text-deck-muted">
               {t(hasCodexLaunch ? "reply.reviewFooterCodex" : "reply.reviewFooter")}
             </p>

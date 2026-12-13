@@ -36,7 +36,7 @@
 
 Argus 會在分頁的 shell 包裝（macOS 為 zsh、Windows 為 PowerShell）裡替 `codex` 暫時加上 `-c notify=...`，用來更新完成燈號並保存回覆。Codex 的命令列 `-c` 設定會優先於這次啟動所讀取的使用者設定，因此在 Argus 分頁透過包裝執行的 Codex 中，`~/.codex/config.toml` 原有的 `notify` 指令不會執行。Argus 不會修改該檔案；若需要使用自己的通知指令，請從 Argus 外執行 Codex。
 
-在「回覆」側欄可以請同專案的其他分頁審查，也可以開新分頁啟動 Claude、Antigravity 或 Codex（會優先列出與這則回覆不同的 agent）。既有分頁與新啟動的 Claude／Antigravity 只會填入草稿等你按 Enter；新啟動的 Codex 則透過初始提示詞直接開始審查。
+在「回覆」側欄可以請同專案的其他分頁審查；回覆是整個專案共用的，所以在別的分頁問完、切回要負責審查的分頁時，也能選「這個分頁」直接在目前分頁審查。也可以開新分頁啟動 Claude、Antigravity 或 Codex（會優先列出與這則回覆不同的 agent）。既有分頁與新啟動的 Claude／Antigravity 只會填入草稿等你按 Enter；新啟動的 Codex 則透過初始提示詞直接開始審查。
 
 ### 自訂 agent（本機模型等）
 

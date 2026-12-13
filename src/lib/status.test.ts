@@ -133,6 +133,21 @@ describe("looksLikeAgyReady", () => {
     const wide = `Gemini 4 Neon (High) │ ctx ░░░░░░░░░░ 0.0% (0k/1049k)\n${rule}\n>\n${rule}\nAuto mode (shift+tab to cycle)`;
     expect(looksLikeAgyReady(stripAnsi(wide))).toBe(true);
   });
+  it("窄視窗下狀態列縮短且提示截斷時也能辨識", () => {
+    const narrowAuto =
+      "Gemini 4 Neon ctx 0.0% 0k\n────────────\n>\n────────────\nAuto mode: edits & safe commands auto-approv...";
+    const narrowPlan = "ctx 12.5% 131k\n────\nPlan mode: research & plan onl...";
+    const narrowCompact = "ctx 420k/1M\n────\nAccept-edits mode: file edits auto-appr...";
+    expect(looksLikeAgyReady(stripAnsi(narrowAuto))).toBe(true);
+    expect(looksLikeAgyReady(stripAnsi(narrowPlan))).toBe(true);
+    expect(looksLikeAgyReady(stripAnsi(narrowCompact))).toBe(true);
+  });
+  it("兩段相隔過遠或只有其中一段時不算", () => {
+    const far = `ctx 0.0% 0k ${"x".repeat(1200)} Auto mode: edits`;
+    expect(looksLikeAgyReady(far)).toBe(false);
+    expect(looksLikeAgyReady("Auto mode: edits & safe commands")).toBe(false);
+    expect(looksLikeAgyReady("ctx 0.0% 0k")).toBe(false);
+  });
   it("還在登入、信任資料夾確認時不算", () => {
     expect(
       looksLikeAgyReady(

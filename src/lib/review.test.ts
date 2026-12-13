@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  currentReviewTarget,
+  existingTabReviewAction,
   orderReviewTargetsForReply,
   PENDING_REVIEW_TTL_MS,
   pendingReviewStep,
@@ -126,6 +128,25 @@ describe("rankReviewTargets：沒有 agent 在跑的分頁", () => {
   });
 });
 
+describe("currentReviewTarget", () => {
+  it("目前分頁有 agent 在跑時，標成正在跑的 agent", () => {
+    const current = tab("a", "/repo", "claude");
+    expect(
+      currentReviewTarget(current, { a: "Argus" }, { a: "idle" }, { a: "codex" }, ["claude"]),
+    ).toMatchObject({ label: "Argus", offline: false, disabled: false, agent: "codex" });
+  });
+
+  it("目前分頁沒有 agent 在跑時，點了會先啟動它的預設 agent", () => {
+    const current = tab("a", "/repo", "agy");
+    expect(currentReviewTarget(current, {}, {}, {}, ["claude", "agy"])).toMatchObject({
+      label: "/repo",
+      offline: true,
+      disabled: false,
+      agent: "agy",
+    });
+  });
+});
+
 describe("reviewLaunchAgents", () => {
   it("列出有安裝且可啟動審查的 agent，維持安裝清單順序", () => {
     expect(reviewLaunchAgents(["claude", "agy", "codex"])).toEqual(["claude", "agy", "codex"]);
@@ -246,5 +267,23 @@ describe("reviewErrorText", () => {
 
   it("keeps the temp-file wording for other errors", () => {
     expect(reviewErrorText("disk full", failed)).toBe("暫存檔失敗：disk full");
+  });
+});
+
+describe("existingTabReviewAction", () => {
+  it("燈號已亮時直接貼入草稿", () => {
+    expect(existingTabReviewAction("idle", true, null)).toBe("paste");
+    expect(existingTabReviewAction("done", true, null)).toBe("paste");
+  });
+
+  it("燈號 off 且 shell 閒置時啟動預設 agent", () => {
+    expect(existingTabReviewAction("off", false, null)).toBe("launch");
+  });
+
+  it("燈號 off 且前景忙碌時，辨識為已知 agent 才放行貼入，其他程式則擋下", () => {
+    expect(existingTabReviewAction("off", true, "agy")).toBe("paste");
+    expect(existingTabReviewAction("off", true, "codex")).toBe("paste");
+    expect(existingTabReviewAction("off", true, "claude")).toBe("paste");
+    expect(existingTabReviewAction("off", true, null)).toBe("blocked");
   });
 });

@@ -63,16 +63,33 @@ export function looksLikeAgyPermissionPrompt(plainText: string): boolean {
 }
 
 /**
- * agy 已登入並進到輸入畫面：狀態列（`│ ctx ░░ 0.0% (0k/1049k)`）和輸入框提示（`shift+tab to cycle`）都出現。
+ * agy 已登入並進到輸入畫面：狀態列的上下文用量（`│ ctx ░░ 0.0% (0k/1049k)`，
+ * 窄視窗下會縮成 `ctx 0.0% 0k` 或 `ctx 420k/1M`）和輸入框模式提示
+ * （寬視窗含 `shift+tab to cycle`，窄於約 70 欄會被截斷，只剩 `Auto mode:` 等前綴）都出現。
  * agy 的 SessionStart hook 要等第一則訊息才觸發，剛開時只能看畫面判斷。
- * 只看其中一段會誤判：Claude 的輸入框也有 `shift+tab to cycle`。
+ * 只看其中一段會誤判：Claude 的輸入框也有 `shift+tab to cycle`，登入／信任確認畫面也會先印出 `ctx`。
  * 寬視窗裡兩段之間可能夾著整排分隔線（`───…`），距離放寬到 1000 字元。
  */
-const AGY_READY =
-  /│ ctx [\s\S]{0,1000}?shift\+tab to cycle|shift\+tab to cycle[\s\S]{0,1000}?│ ctx /;
+const AGY_READY_CTX = /\bctx\s+(?:[░▒▓█]+\s+)?\d+(?:\.\d+)?(?:%|[kKmM]\b)/g;
+const AGY_READY_HINT = /shift\+tab to cycle|\b(?:Auto|Accept-edits|Plan|Best-of-N|Default) mode:/g;
+const AGY_READY_MAX_GAP = 1000;
 
 export function looksLikeAgyReady(plainText: string): boolean {
-  return AGY_READY.test(plainText);
+  const ctxMatches = Array.from(plainText.matchAll(AGY_READY_CTX));
+  if (ctxMatches.length === 0) return false;
+  const hintMatches = Array.from(plainText.matchAll(AGY_READY_HINT));
+  if (hintMatches.length === 0) return false;
+  for (const c of ctxMatches) {
+    const cStart = c.index;
+    const cEnd = cStart + c[0].length;
+    for (const h of hintMatches) {
+      const hStart = h.index;
+      const hEnd = hStart + h[0].length;
+      const gap = cEnd <= hStart ? hStart - cEnd : hEnd <= cStart ? cStart - hEnd : 0;
+      if (gap <= AGY_READY_MAX_GAP) return true;
+    }
+  }
+  return false;
 }
 
 /** 使用者在確認選單裡做了選擇（Enter、數字選項、Esc 取消）；上下鍵移動、Tab 修改指令不算。 */

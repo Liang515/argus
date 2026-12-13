@@ -203,6 +203,7 @@ pub fn run() {
             pty::pty_resize,
             pty::pty_kill,
             pty::pty_is_busy,
+            pty::pty_foreground_agent,
             workspace::workspace_load,
             workspace::workspace_save,
             workspace::resolve_dir,

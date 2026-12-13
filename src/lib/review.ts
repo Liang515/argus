@@ -17,6 +17,22 @@ export function reviewErrorText(err: unknown, failed: (err: unknown) => string):
   return err instanceof ReviewBlockedError ? err.message : failed(err);
 }
 
+/**
+ * 送去「既有分頁」審查時，依該分頁目前燈號、前景是否忙碌與前景偵測到的 agent 決定動作：
+ * - paste：直接把審查指令貼進輸入框（已亮燈，或雖未亮燈但確認前景就是互動中的已知 agent）
+ * - launch：分頁閒置在 shell，先啟動預設 agent
+ * - blocked：前景有其他非 agent 程式（例如 vim），不打斷它
+ */
+export function existingTabReviewAction(
+  status: ClaudeStatus,
+  busy: boolean,
+  foregroundAgent: AgentId | null,
+): "paste" | "launch" | "blocked" {
+  if (status !== "off") return "paste";
+  if (!busy) return "launch";
+  return foregroundAgent ? "paste" : "blocked";
+}
+
 /** 送去審查的目的地：既有分頁，或開一個同資料夾的新分頁並啟動指定 agent。 */
 export type ReviewDestination = { kind: "tab"; tabId: string } | { kind: "new"; agent: AgentId };
 
@@ -134,24 +150,10 @@ export function rankReviewTargets(
   const samePath = (tab: Tab) => normalizePath(tab.path).replace(/\/+$/, "") === currentPath;
   const items = tabs
     .filter((tab) => tab.id !== current.id && samePath(tab))
-    .map((tab, index) => {
-      const status = statuses[tab.id] ?? "off";
-      const offline = status === "off";
-      const agent: AgentId = offline
-        ? preferredAgent(tab.agent, installed)
-        : (runningAgents[tab.id] ?? (isAgentId(tab.agent) ? tab.agent : "claude"));
-      return {
-        index,
-        target: {
-          tab,
-          label: labels[tab.id] ?? tab.path,
-          status,
-          agent,
-          offline,
-          disabled: offline && !canLaunchForReview(agent),
-        } satisfies ReviewTarget,
-      };
-    });
+    .map((tab, index) => ({
+      index,
+      target: toReviewTarget(tab, labels, statuses, runningAgents, installed),
+    }));
 
   items.sort((a, b) => {
     if (a.target.offline !== b.target.offline) return a.target.offline ? 1 : -1;
@@ -159,6 +161,42 @@ export function rankReviewTargets(
   });
 
   return items.map((x) => x.target);
+}
+
+/**
+ * 目前分頁本身也能當審查目的地：回覆面板列的是整個專案的回覆，
+ * 使用者可能在別的分頁問完，切回審查用的分頁後直接在這裡請它審查。
+ */
+export function currentReviewTarget(
+  current: Tab,
+  labels: Record<string, string>,
+  statuses: Record<string, ClaudeStatus>,
+  runningAgents: Record<string, AgentId>,
+  installed: AgentId[],
+): ReviewTarget {
+  return toReviewTarget(current, labels, statuses, runningAgents, installed);
+}
+
+function toReviewTarget(
+  tab: Tab,
+  labels: Record<string, string>,
+  statuses: Record<string, ClaudeStatus>,
+  runningAgents: Record<string, AgentId>,
+  installed: AgentId[],
+): ReviewTarget {
+  const status = statuses[tab.id] ?? "off";
+  const offline = status === "off";
+  const agent: AgentId = offline
+    ? preferredAgent(tab.agent, installed)
+    : (runningAgents[tab.id] ?? (isAgentId(tab.agent) ? tab.agent : "claude"));
+  return {
+    tab,
+    label: labels[tab.id] ?? tab.path,
+    status,
+    agent,
+    offline,
+    disabled: offline && !canLaunchForReview(agent),
+  };
 }
 
 /**

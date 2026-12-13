@@ -1,7 +1,7 @@
 //! 每個分頁一個 PTY session：在專案目錄啟動 shell（macOS：login shell；Windows：PowerShell），
 //! 輸出經 Channel 串流回前端。
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::{Mutex, mpsc};
@@ -373,6 +373,20 @@ pub fn pty_is_busy(state: State<'_, PtyManager>, id: String) -> Result<bool, Str
     Ok(sessions.get(&id).is_some_and(is_busy))
 }
 
+/// 前景正在執行的是不是已知互動式 agent（`"claude"` / `"agy"` / `"codex"`）。
+/// 供「送去既有分頁審查」在燈號未亮但分頁忙碌時做備援判斷，不用於觸發啟動後的自動填入。
+#[tauri::command]
+pub fn pty_foreground_agent(
+    state: State<'_, PtyManager>,
+    id: String,
+) -> Result<Option<String>, String> {
+    let sessions = state.sessions.lock().map_err(|e| e.to_string())?;
+    Ok(sessions
+        .get(&id)
+        .and_then(foreground_agent)
+        .map(str::to_string))
+}
+
 /// 前景行程群組不是 shell，就代表有程式（agent、npm run dev…）在跑。
 #[cfg(unix)]
 fn is_busy(session: &Session) -> bool {
@@ -423,11 +437,469 @@ fn shell_has_child(pid: u32) -> bool {
 }
 
 /// conhost／OpenConsole 是 ConPTY 自己的輔助行程，不算使用者啟動的程式。
+#[cfg_attr(not(windows), allow(dead_code))]
+fn is_console_host_name(name: &str) -> bool {
+    name.eq_ignore_ascii_case("conhost.exe") || name.eq_ignore_ascii_case("OpenConsole.exe")
+}
+
 #[cfg(windows)]
 fn is_console_host(exe: &[u16]) -> bool {
     let len = exe.iter().position(|&c| c == 0).unwrap_or(exe.len());
-    let name = String::from_utf16_lossy(&exe[..len]);
-    name.eq_ignore_ascii_case("conhost.exe") || name.eq_ignore_ascii_case("OpenConsole.exe")
+    is_console_host_name(&String::from_utf16_lossy(&exe[..len]))
+}
+
+/// 取出路徑最後一段檔名（同時支援 POSIX `/` 與 Windows `\`）。
+fn file_basename(raw: &str) -> &str {
+    raw.rsplit(['/', '\\']).next().unwrap_or(raw)
+}
+
+/// 去掉檔名尾端的 Windows 可執行副檔名（不分大小寫）。
+fn strip_exec_ext(name: &str) -> &str {
+    for ext in [".exe", ".cmd", ".bat", ".com"] {
+        if name.len() > ext.len() && name[name.len() - ext.len()..].eq_ignore_ascii_case(ext) {
+            return &name[..name.len() - ext.len()];
+        }
+    }
+    name
+}
+
+/// 去掉腳本檔名尾端的 JS 副檔名（不分大小寫）。
+fn strip_js_ext(name: &str) -> &str {
+    for ext in [".js", ".mjs", ".cjs"] {
+        if name.len() > ext.len() && name[name.len() - ext.len()..].eq_ignore_ascii_case(ext) {
+            return &name[..name.len() - ext.len()];
+        }
+    }
+    name
+}
+
+/// 從執行檔名稱或路徑最後一段辨識 agent（不看父目錄）。
+fn agent_from_name(raw: &str) -> Option<&'static str> {
+    let stem = strip_exec_ext(file_basename(raw).trim_start_matches('-'));
+    if stem.eq_ignore_ascii_case("claude") {
+        Some("claude")
+    } else if stem.eq_ignore_ascii_case("agy") {
+        Some("agy")
+    } else if stem.eq_ignore_ascii_case("codex") {
+        Some("codex")
+    } else {
+        None
+    }
+}
+
+/// 從完整執行檔路徑辨識 agent：除了檔名本身，也涵蓋原生版 Claude Code 的版本號路徑
+/// （例如 `~/.local/share/claude/versions/2.1.346`）與 npm 套件目錄結構。
+fn agent_from_exec_path(path: &str) -> Option<&'static str> {
+    if let Some(agent) = agent_from_name(path) {
+        return Some(agent);
+    }
+    let parts: Vec<&str> = path.split(['/', '\\']).filter(|s| !s.is_empty()).collect();
+    for pair in parts.windows(2) {
+        if pair[0].eq_ignore_ascii_case("claude") && pair[1].eq_ignore_ascii_case("versions") {
+            return Some("claude");
+        }
+        if pair[0].eq_ignore_ascii_case("@anthropic-ai")
+            && pair[1].eq_ignore_ascii_case("claude-code")
+        {
+            return Some("claude");
+        }
+        if pair[0].eq_ignore_ascii_case("@openai")
+            && (pair[1].eq_ignore_ascii_case("codex")
+                || pair[1]
+                    .get(..6)
+                    .is_some_and(|p| p.eq_ignore_ascii_case("codex-")))
+        {
+            return Some("codex");
+        }
+    }
+    None
+}
+
+fn is_js_runtime(raw: &str) -> bool {
+    let stem = strip_exec_ext(file_basename(raw).trim_start_matches('-'));
+    stem.eq_ignore_ascii_case("node")
+        || stem.eq_ignore_ascii_case("nodejs")
+        || stem.eq_ignore_ascii_case("bun")
+        || stem.eq_ignore_ascii_case("deno")
+}
+
+/// 從 JS runtime（node / bun / deno）的參數中找出第一個腳本路徑；遇到 inline 執行或說明旗標則放棄。
+fn find_js_script_arg(args: &[String]) -> Option<(usize, &str)> {
+    let mut i = 0;
+    while i < args.len() {
+        let arg = args[i].as_str();
+        if arg == "--" {
+            return args.get(i + 1).map(|s| (i + 1, s.as_str()));
+        }
+        if matches!(
+            arg,
+            "-e" | "--eval"
+                | "-p"
+                | "--print"
+                | "-c"
+                | "--check"
+                | "-h"
+                | "--help"
+                | "-v"
+                | "--version"
+        ) {
+            return None;
+        }
+        if matches!(
+            arg,
+            "-r" | "--require"
+                | "--import"
+                | "--loader"
+                | "--experimental-loader"
+                | "--conditions"
+                | "-C"
+                | "--env-file"
+        ) {
+            i += 2;
+            continue;
+        }
+        if arg.starts_with('-') {
+            i += 1;
+            continue;
+        }
+        return Some((i, arg));
+    }
+    None
+}
+
+/// 從 JS runtime 執行的腳本路徑辨識 npm 安裝的 agent；只接受套件目錄或 `bin/` 下的腳本，
+/// 避免把使用者自己專案裡的 `node ./claude.js` 誤判成 Claude Code。
+fn agent_from_js_script(path: &str) -> Option<&'static str> {
+    let parts: Vec<&str> = path.split(['/', '\\']).filter(|s| !s.is_empty()).collect();
+    for pair in parts.windows(2) {
+        if pair[0].eq_ignore_ascii_case("@anthropic-ai")
+            && pair[1].eq_ignore_ascii_case("claude-code")
+        {
+            return Some("claude");
+        }
+        if pair[0].eq_ignore_ascii_case("@openai")
+            && (pair[1].eq_ignore_ascii_case("codex")
+                || pair[1]
+                    .get(..6)
+                    .is_some_and(|p| p.eq_ignore_ascii_case("codex-")))
+        {
+            return Some("codex");
+        }
+    }
+    let in_known_dir = parts.iter().any(|p| p.eq_ignore_ascii_case("node_modules"))
+        || parts
+            .len()
+            .checked_sub(2)
+            .and_then(|idx| parts.get(idx))
+            .is_some_and(|parent| parent.eq_ignore_ascii_case("bin"));
+    if !in_known_dir {
+        return None;
+    }
+    let stem = strip_js_ext(file_basename(path));
+    if stem.eq_ignore_ascii_case("claude") {
+        Some("claude")
+    } else if stem.eq_ignore_ascii_case("agy") {
+        Some("agy")
+    } else if stem.eq_ignore_ascii_case("codex") {
+        Some("codex")
+    } else {
+        None
+    }
+}
+
+/// 明顯是非互動執行（例如 `--help`、`claude -p`、`agy --print`、`codex exec`）時回傳 true，
+/// 避免把審查提示詞貼進非互動命令。
+fn is_non_interactive_agent_args(agent: &str, args: &[String]) -> bool {
+    let mut i = 0;
+    let mut codex_first_pos: Option<&str> = None;
+    while i < args.len() {
+        let arg = args[i].as_str();
+        if arg == "--" {
+            break;
+        }
+        if matches!(arg, "-h" | "--help" | "-V" | "--version") {
+            return true;
+        }
+        if (agent == "claude" || agent == "agy") && matches!(arg, "-p" | "--print") {
+            return true;
+        }
+        if agent == "codex" && codex_first_pos.is_none() {
+            if matches!(
+                arg,
+                "-c" | "--config"
+                    | "-m"
+                    | "--model"
+                    | "-p"
+                    | "--profile"
+                    | "-C"
+                    | "--cd"
+                    | "-a"
+                    | "--ask-for-approval"
+                    | "-s"
+                    | "--sandbox"
+                    | "-i"
+                    | "--image"
+                    | "--add-dir"
+                    | "--local-provider"
+            ) {
+                i += 2;
+                continue;
+            }
+            if !arg.starts_with('-') {
+                codex_first_pos = Some(arg);
+            }
+        }
+        i += 1;
+    }
+    agent == "codex" && codex_first_pos == Some("exec")
+}
+
+/// 依行程的執行檔路徑與 `argv` 判斷它是不是互動中的已知 agent。
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn identify_agent(exec_path: Option<&str>, argv: &[String]) -> Option<&'static str> {
+    if let Some(agent) = exec_path
+        .and_then(agent_from_exec_path)
+        .or_else(|| argv.first().and_then(|a| agent_from_exec_path(a)))
+    {
+        let agent_args = argv.get(1..).unwrap_or(&[]);
+        return (!is_non_interactive_agent_args(agent, agent_args)).then_some(agent);
+    }
+    if exec_path.is_some_and(is_js_runtime) || argv.first().is_some_and(|a| is_js_runtime(a)) {
+        let rest = argv.get(1..).unwrap_or(&[]);
+        let (script_idx, script) = find_js_script_arg(rest)?;
+        let agent = agent_from_js_script(script)?;
+        let agent_args = rest.get(script_idx + 1..).unwrap_or(&[]);
+        return (!is_non_interactive_agent_args(agent, agent_args)).then_some(agent);
+    }
+    None
+}
+
+/// 解析 macOS `sysctl(CTL_KERN, KERN_PROCARGS2, pid)` 回傳的緩衝區：`argc (i32) + exec_path\0 + 補齊 NUL + argv[0..argc]`。
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn parse_procargs2(buf: &[u8]) -> Option<(String, Vec<String>)> {
+    if buf.len() < std::mem::size_of::<i32>() {
+        return None;
+    }
+    let argc = i32::from_ne_bytes(buf[..4].try_into().ok()?);
+    if argc < 0 {
+        return None;
+    }
+    let mut i = 4;
+    let exec_end = i + buf[i..].iter().position(|&b| b == 0)?;
+    let exec_path = String::from_utf8_lossy(&buf[i..exec_end]).into_owned();
+    i = exec_end;
+    while i < buf.len() && buf[i] == 0 {
+        i += 1;
+    }
+    let mut argv = Vec::with_capacity((argc as usize).min(64));
+    for _ in 0..argc {
+        if i >= buf.len() {
+            break;
+        }
+        let end = match buf[i..].iter().position(|&b| b == 0) {
+            Some(rel) => i + rel,
+            None => buf.len(),
+        };
+        argv.push(String::from_utf8_lossy(&buf[i..end]).into_owned());
+        i = (end + 1).min(buf.len());
+    }
+    Some((exec_path, argv))
+}
+
+/// 從 Windows 行程快照（pid, parent_pid, exe_name）裡，從 `shell_pid` 往子孫行程廣度優先找已知 agent。
+/// 確認 `shell_pid` 還活著、略過 ConPTY 的 conhost／OpenConsole 子樹，涵蓋 PowerShell → cmd.exe → node.exe → codex.exe 等包裝層。
+#[cfg_attr(not(windows), allow(dead_code))]
+fn find_descendant_agent(shell_pid: u32, procs: &[(u32, u32, String)]) -> Option<&'static str> {
+    if !procs.iter().any(|(pid, _, _)| *pid == shell_pid) {
+        return None;
+    }
+    let mut children: HashMap<u32, Vec<(u32, &str)>> = HashMap::new();
+    for (pid, ppid, exe) in procs {
+        if *pid != *ppid && !is_console_host_name(exe) {
+            children
+                .entry(*ppid)
+                .or_default()
+                .push((*pid, exe.as_str()));
+        }
+    }
+    let mut queue = VecDeque::new();
+    let mut visited = HashSet::new();
+    visited.insert(shell_pid);
+    queue.push_back(shell_pid);
+    while let Some(parent) = queue.pop_front() {
+        let Some(list) = children.get(&parent) else {
+            continue;
+        };
+        for &(pid, exe) in list {
+            if !visited.insert(pid) {
+                continue;
+            }
+            if let Some(agent) = agent_from_name(exe) {
+                return Some(agent);
+            }
+            queue.push_back(pid);
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "macos")]
+fn foreground_agent(session: &Session) -> Option<&'static str> {
+    let fg = session.master.process_group_leader()?;
+    let shell = session.shell_pid?;
+    if fg <= 0 || fg as u32 == shell {
+        return None;
+    }
+    if let Some(agent) = inspect_macos_pid(fg) {
+        return Some(agent);
+    }
+    for pid in pgrp_pids(fg) {
+        if pid != fg
+            && let Some(agent) = inspect_macos_pid(pid)
+        {
+            return Some(agent);
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "macos")]
+fn inspect_macos_pid(pid: libc::pid_t) -> Option<&'static str> {
+    let procargs = macos_procargs2(pid);
+    let pid_path = macos_pid_path(pid);
+    let (exec_path, argv): (Option<&str>, &[String]) = match &procargs {
+        Some((path, args)) => (
+            Some(pid_path.as_deref().unwrap_or(path.as_str())),
+            args.as_slice(),
+        ),
+        None => (pid_path.as_deref(), &[]),
+    };
+    identify_agent(exec_path, argv).or_else(|| {
+        procargs
+            .as_ref()
+            .and_then(|(path, args)| identify_agent(Some(path.as_str()), args))
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn macos_pid_path(pid: libc::pid_t) -> Option<String> {
+    let mut buf = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+    // SAFETY：傳入有效緩衝區與大小，回傳值為寫入位元組數（<= 0 代表失敗）。
+    let len = unsafe { libc::proc_pidpath(pid, buf.as_mut_ptr().cast(), buf.len() as u32) };
+    if len <= 0 {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&buf[..len as usize]).into_owned())
+}
+
+#[cfg(target_os = "macos")]
+fn macos_procargs2(pid: libc::pid_t) -> Option<(String, Vec<String>)> {
+    const MAX_PROCARGS_BYTES: usize = 1024 * 1024;
+    let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
+    let mut size: usize = 0;
+    // SAFETY：先查緩衝區大小，再配置足夠空間讀取；失敗時不讀取緩衝區。
+    let ok = unsafe {
+        libc::sysctl(
+            mib.as_mut_ptr(),
+            mib.len() as libc::c_uint,
+            std::ptr::null_mut(),
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if ok != 0 || size == 0 || size > MAX_PROCARGS_BYTES {
+        return None;
+    }
+    let mut buf = vec![0u8; size];
+    let ok = unsafe {
+        libc::sysctl(
+            mib.as_mut_ptr(),
+            mib.len() as libc::c_uint,
+            buf.as_mut_ptr().cast(),
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if ok != 0 || size == 0 {
+        return None;
+    }
+    parse_procargs2(&buf[..size])
+}
+
+#[cfg(target_os = "macos")]
+fn pgrp_pids(pgid: libc::pid_t) -> Vec<libc::pid_t> {
+    // `<sys/proc_info.h>`: PROC_PGRP_ONLY = 2
+    const PROC_PGRP_ONLY: u32 = 2;
+    let elem_size = std::mem::size_of::<libc::pid_t>();
+    // SAFETY：proc_listpids 的 buffersize 與回傳值單位皆為位元組；先傳 null 查詢大小，再加餘裕讀取。
+    let bytes =
+        unsafe { libc::proc_listpids(PROC_PGRP_ONLY, pgid as u32, std::ptr::null_mut(), 0) };
+    if bytes <= 0 {
+        return Vec::new();
+    }
+    let cap = (bytes as usize / elem_size) + 8;
+    let mut pids = vec![0 as libc::pid_t; cap];
+    let written = unsafe {
+        libc::proc_listpids(
+            PROC_PGRP_ONLY,
+            pgid as u32,
+            pids.as_mut_ptr().cast(),
+            (cap * elem_size) as libc::c_int,
+        )
+    };
+    if written <= 0 {
+        return Vec::new();
+    }
+    pids.truncate((written as usize) / elem_size);
+    pids
+}
+
+/// Windows：從單次行程快照沿著 shell 子孫樹找執行中的 agent（涵蓋原生執行檔與 npm `.cmd` 包裝出的子行程）。
+/// 已知限制：不跨行程讀取命令列（避免誤觸防毒偵測），因此沒有獨立子執行檔的純 JS `node.exe` 包裝不在此備援範圍內。
+#[cfg(windows)]
+fn foreground_agent(session: &Session) -> Option<&'static str> {
+    let shell = session.shell_pid?;
+    let procs = snapshot_processes()?;
+    find_descendant_agent(shell, &procs)
+}
+
+#[cfg(windows)]
+fn snapshot_processes() -> Option<Vec<(u32, u32, String)>> {
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+        TH32CS_SNAPPROCESS,
+    };
+    // SAFETY：只讀取行程快照，handle 用完就關；PROCESSENTRY32W 依文件先設好 dwSize。
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snapshot == INVALID_HANDLE_VALUE {
+            return None;
+        }
+        let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+        entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+        let mut procs = Vec::new();
+        let mut ok = Process32FirstW(snapshot, &mut entry) != 0;
+        while ok {
+            let len = entry
+                .szExeFile
+                .iter()
+                .position(|&c| c == 0)
+                .unwrap_or(entry.szExeFile.len());
+            let name = String::from_utf16_lossy(&entry.szExeFile[..len]);
+            procs.push((entry.th32ProcessID, entry.th32ParentProcessID, name));
+            ok = Process32NextW(snapshot, &mut entry) != 0;
+        }
+        CloseHandle(snapshot);
+        Some(procs)
+    }
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn foreground_agent(_session: &Session) -> Option<&'static str> {
+    None
 }
 
 #[cfg(test)]
@@ -562,5 +1034,202 @@ mod tests {
         let bash = argus_env("t", "/p", Some(tty), "/bin/bash", Some(&integration));
         assert_eq!(get(&bash, "ZDOTDIR"), None);
         assert_eq!(get(&bash, "ARGUS_TTY"), Some("/dev/ttys004"));
+    }
+
+    fn strs(items: &[&str]) -> Vec<String> {
+        items.iter().map(|s| (*s).to_string()).collect()
+    }
+
+    #[test]
+    fn identify_agent_matches_native_symlinks_and_npm_wrappers() {
+        assert_eq!(
+            identify_agent(Some("/Users/u/.local/bin/agy"), &strs(&["agy"])),
+            Some("agy")
+        );
+        assert_eq!(
+            identify_agent(Some(r"C:\Users\u\AppData\Local\agy\bin\AGY.EXE"), &[]),
+            Some("agy")
+        );
+        // macOS 原生版 Claude Code：proc_pidpath 解析 symlink 後檔名是版本號而非 claude
+        assert_eq!(
+            identify_agent(
+                Some("/Users/u/.local/share/claude/versions/2.1.346"),
+                &strs(&["claude", "--settings", "/Users/u/.argus/hooks.json"]),
+            ),
+            Some("claude")
+        );
+        assert_eq!(
+            identify_agent(Some("/Users/u/.local/share/claude/versions/2.1.346"), &[]),
+            Some("claude")
+        );
+        // npm 安裝的 Claude Code 與 Codex（前景行程是 node）
+        assert_eq!(
+            identify_agent(
+                Some("/opt/homebrew/bin/node"),
+                &strs(&[
+                    "node",
+                    "--no-warnings",
+                    "/opt/homebrew/lib/node_modules/@anthropic-ai/claude-code/cli.js",
+                    "--settings",
+                    "/Users/u/.argus/hooks.json",
+                ]),
+            ),
+            Some("claude")
+        );
+        assert_eq!(
+            identify_agent(
+                Some("/opt/homebrew/bin/node"),
+                &strs(&[
+                    "node",
+                    "/opt/homebrew/bin/codex",
+                    "-c",
+                    "notify=['sh','/x/codex-notify.sh']",
+                ]),
+            ),
+            Some("codex")
+        );
+        assert_eq!(
+            identify_agent(
+                Some("/opt/homebrew/bin/node"),
+                &strs(&[
+                    "node",
+                    "/usr/local/lib/node_modules/@openai/codex/bin/codex.js",
+                    "-p",
+                    "work",
+                ]),
+            ),
+            Some("codex")
+        );
+    }
+
+    #[test]
+    fn identify_agent_rejects_other_programs_and_non_interactive_modes() {
+        assert_eq!(
+            identify_agent(Some("/usr/bin/vim"), &strs(&["vim", "claude.md"])),
+            None
+        );
+        assert_eq!(
+            identify_agent(
+                Some("/opt/homebrew/bin/node"),
+                &strs(&["node", "./claude.js"]),
+            ),
+            None
+        );
+        assert_eq!(
+            identify_agent(
+                Some("/opt/homebrew/bin/node"),
+                &strs(&["node", "/Users/u/claude-app/server.js"]),
+            ),
+            None
+        );
+        assert_eq!(
+            identify_agent(
+                Some("/opt/homebrew/bin/node"),
+                &strs(&["node", "-e", "console.log('claude')"]),
+            ),
+            None
+        );
+        // 非互動模式不應貼入審查草稿
+        assert_eq!(
+            identify_agent(
+                Some("/Users/u/.local/share/claude/versions/2.1.346"),
+                &strs(&["claude", "-p", "hello"]),
+            ),
+            None
+        );
+        assert_eq!(
+            identify_agent(Some("/Users/u/.local/bin/agy"), &strs(&["agy", "--help"])),
+            None
+        );
+        assert_eq!(
+            identify_agent(
+                Some("/opt/homebrew/bin/codex"),
+                &strs(&[
+                    "codex",
+                    "-c",
+                    "notify=['sh','/x/codex-notify.sh']",
+                    "exec",
+                    "fix",
+                ]),
+            ),
+            None
+        );
+        // Codex 帶初始提示詞啟動（不是 exec 子指令）仍是互動畫面
+        assert_eq!(
+            identify_agent(
+                Some("/opt/homebrew/bin/codex"),
+                &strs(&[
+                    "codex",
+                    "-c",
+                    "notify=['sh','/x/codex-notify.sh']",
+                    "review this",
+                ]),
+            ),
+            Some("codex")
+        );
+    }
+
+    #[test]
+    fn parse_procargs2_extracts_exec_path_and_argv_without_env() {
+        let mut buf = Vec::new();
+        buf.extend_from_slice(&3i32.to_ne_bytes());
+        buf.extend_from_slice(b"/Users/u/.local/bin/agy\0\0\0");
+        buf.extend_from_slice(b"agy\0");
+        buf.extend_from_slice(b"\0"); // 空參數也要保留
+        buf.extend_from_slice(b"-c\0");
+        buf.extend_from_slice(b"PATH=/usr/bin\0HOME=/Users/u\0");
+
+        let parsed = parse_procargs2(&buf).unwrap();
+        assert_eq!(parsed.0, "/Users/u/.local/bin/agy");
+        assert_eq!(parsed.1, strs(&["agy", "", "-c"]));
+        assert_eq!(parse_procargs2(&[0, 1]), None);
+    }
+
+    #[test]
+    fn find_descendant_agent_walks_windows_process_tree() {
+        // PowerShell -> cmd.exe -> node.exe -> codex.exe（npm 包裝層）
+        let procs = vec![
+            (100, 1, "pwsh.exe".into()),
+            (101, 100, "OpenConsole.exe".into()),
+            (102, 100, "cmd.exe".into()),
+            (103, 102, "node.exe".into()),
+            (104, 103, "codex.exe".into()),
+        ];
+        assert_eq!(find_descendant_agent(100, &procs), Some("codex"));
+
+        // shell 已結束：孤兒行程不算
+        assert_eq!(find_descendant_agent(999, &procs), None);
+
+        // 非 agent 子行程回傳 None
+        let busy_vim = vec![
+            (200, 1, "powershell.exe".into()),
+            (201, 200, "vim.exe".into()),
+        ];
+        assert_eq!(find_descendant_agent(200, &busy_vim), None);
+
+        // 廣度優先：優先回傳外層正在跑的 agent，且 PID 循環不會無窮迴圈
+        let nested_and_cycle = vec![
+            (300, 1, "pwsh.exe".into()),
+            (301, 300, "agy.exe".into()),
+            (302, 301, "claude.exe".into()),
+            (303, 304, "other.exe".into()),
+            (304, 303, "other2.exe".into()),
+        ];
+        assert_eq!(find_descendant_agent(300, &nested_and_cycle), Some("agy"));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_process_inspection_reads_current_process() {
+        let pid = std::process::id() as libc::pid_t;
+        let path = macos_pid_path(pid).expect("proc_pidpath 應讀得到目前測試行程");
+        assert!(!path.is_empty());
+        let (exec_path, argv) = macos_procargs2(pid).expect("KERN_PROCARGS2 應讀得到目前測試行程");
+        assert!(!exec_path.is_empty());
+        assert!(!argv.is_empty());
+        // SAFETY：查詢目前行程群組編號
+        let pgid = unsafe { libc::getpgrp() };
+        let pids = pgrp_pids(pgid);
+        assert!(pids.contains(&pid), "行程群組應包含自己：{pids:?}");
     }
 }

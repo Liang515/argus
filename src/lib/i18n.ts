@@ -63,9 +63,10 @@ const zh = {
   "side.tabChanges": "變更",
   "side.tabHandoff": "交接",
   "reply.empty": "agent 每次做完，對你說的話會留在這裡（最近 20 則，重開 Argus 也還在）。",
-  "reply.review": "請其他分頁審查",
-  "reply.reviewTitle": "把回覆存成暫存檔，交給同專案的其他分頁或新 agent 審查",
-  "reply.reviewNoTabs": "這個專案沒有其他分頁，可以用下面的選項開一個新分頁來審查。",
+  "reply.review": "送去審查",
+  "reply.reviewTitle": "把回覆存成暫存檔，交給這個分頁、同專案的其他分頁或新 agent 審查",
+  "reply.reviewHere": "這個分頁",
+  "reply.reviewNoTabs": "這個專案沒有其他分頁，可以在這個分頁審查，或開一個新分頁。",
   "reply.reviewOffline": "未啟動 agent",
   "reply.reviewWillLaunch": "啟動 {agent}",
   "reply.reviewWillLaunchTitle":
@@ -331,11 +332,12 @@ const en: Record<MessageKey, string> = {
   "side.tabHandoff": "Handoff",
   "reply.empty":
     "Each time an agent finishes, what it told you stays here (the last 20, kept after Argus restarts).",
-  "reply.review": "Ask another tab to review",
+  "reply.review": "Send for review",
   "reply.reviewTitle":
-    "Save this reply to a temp file and ask another tab or a new agent in this project to review it",
+    "Save this reply to a temp file and ask this tab, another tab in this project, or a new agent to review it",
+  "reply.reviewHere": "This tab",
   "reply.reviewNoTabs":
-    "No other tabs in this project. Use an option below to review in a new tab.",
+    "No other tabs in this project. Review in this tab or open a new one below.",
   "reply.reviewOffline": "No agent running",
   "reply.reviewWillLaunch": "Start {agent}",
   "reply.reviewWillLaunchTitle":

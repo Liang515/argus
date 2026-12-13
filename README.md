@@ -36,7 +36,7 @@ A terminal workspace for coding agents on macOS (and, in preview, Windows). Keep
 
 Argus wraps `codex` inside its tabs (zsh on macOS, PowerShell on Windows) with a temporary `-c notify=...` override so completed turns can update the tab and save the reply. Codex command-line `-c` settings take precedence for that launch, so a `notify` command configured in `~/.codex/config.toml` will not run for Codex sessions invoked through the wrapper in Argus. Argus does not edit that file. Run Codex outside Argus when you need your configured notification command.
 
-From the Replies panel, you can send a reply to another tab or launch Claude, Antigravity, or Codex in a new tab (prioritizing other agents over the one that wrote the reply). Existing tabs and newly launched Claude or Antigravity only fill a draft prompt; a newly launched Codex starts the review immediately via its initial CLI prompt.
+From the Replies panel, you can send a reply to another tab in the project, or pick "This tab" to review it right where you are (replies are shared across the project, so you can switch to your reviewing tab after asking elsewhere), or launch Claude, Antigravity, or Codex in a new tab (prioritizing other agents over the one that wrote the reply). Existing tabs and newly launched Claude or Antigravity only fill a draft prompt; a newly launched Codex starts the review immediately via its initial CLI prompt.
 
 ### Custom agents (local models and more)
 

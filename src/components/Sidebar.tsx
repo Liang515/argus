@@ -53,6 +53,8 @@ interface Props {
   replySignal: number;
   /** 可送去審查的其他分頁（分頁互審） */
   reviewTargets: ReviewTarget[];
+  /** 目前分頁本身（在這裡審查別的分頁寫的回覆） */
+  reviewCurrent?: ReviewTarget;
   /** 能開新分頁來審查的 agent */
   reviewNewAgents: AgentId[];
   onSendReview: (reply: Reply, dest: ReviewDestination) => Promise<void>;
@@ -79,6 +81,7 @@ export function Sidebar({
   activity,
   replySignal,
   reviewTargets,
+  reviewCurrent,
   reviewNewAgents,
   onSendReview,
   light,
@@ -270,6 +273,7 @@ export function Sidebar({
           signal={replySignal}
           light={light}
           reviewTargets={reviewTargets}
+          reviewCurrent={reviewCurrent}
           reviewNewAgents={reviewNewAgents}
           onSendReview={onSendReview}
         />

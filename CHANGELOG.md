@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Old
 
 ## [Unreleased]
 
+### Added
+
+- **Review in the current tab**: the review menu (now labeled "Send for review") has a "This tab" entry, so after asking in another tab you can switch to your reviewing tab and send the reply there without switching back.
+
+### Fixed
+
+- **Narrow-width `agy` ready detection & foreground-agent fallback for cross-tab review**: recognize `agy` ready screens even when narrow terminals (< 70 cols) shorten the context bar or truncate `(shift+tab to cycle)` to mode prefixes, and fall back to inspecting the foreground process (`pty_foreground_agent` on macOS/Windows) when sending a review draft to an existing tab whose status light has not turned on yet—without triggering auto-paste during login/startup.
+
 ## [0.1.47] - 2026-12-13
 
 ### Changed

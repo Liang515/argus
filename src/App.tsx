@@ -46,6 +46,8 @@ import {
 import { mergeRecaps, noteActivity, noteStatus, type ProjectRecap, parseRecaps } from "./lib/recap";
 import type { Reply } from "./lib/replies";
 import {
+  currentReviewTarget,
+  existingTabReviewAction,
   PENDING_REVIEW_TTL_MS,
   type PendingReview,
   pendingReviewStep,
@@ -1013,6 +1015,13 @@ export default function App() {
         : [],
     [activeTab, tabs, labels, statuses, runningAgents, installed],
   );
+  const reviewCurrent = useMemo(
+    () =>
+      activeTab
+        ? currentReviewTarget(activeTab, labels, statuses, runningAgents, installed)
+        : undefined,
+    [activeTab, labels, statuses, runningAgents, installed],
+  );
   const reviewNewAgents = useMemo(() => reviewLaunchAgents(installed), [installed]);
   /**
    * 送去審查：先把回覆寫成暫存檔。目標分頁有 agent 在跑就直接填入；
@@ -1028,16 +1037,25 @@ export default function App() {
       // 要先啟動的 agent：開新分頁，或目標分頁沒有 agent 在跑
       let launch: AgentId | null = dest.kind === "new" ? dest.agent : null;
       if (existing && (st[existing.id] ?? "off") === "off") {
-        // 分頁正在跑別的程式（例如 vim）時不打斷它
+        // 分頁正在跑別的程式（例如 vim）時不打斷它；但若確認前景其實是還沒亮燈的 agent
+        // （例如窄視窗剛開的 agy，或尚未完成第一輪的 Codex），仍可直接貼進輸入框當草稿。
         const busy = await invoke<boolean>("pty_is_busy", { id: existing.id }).catch(() => false);
-        if (busy) throw new ReviewBlockedError(t("reply.reviewBusy"));
-        launch = preferredAgent(existing.agent, inst);
+        const fg = busy
+          ? await invoke<string | null>("pty_foreground_agent", { id: existing.id }).catch(
+              () => null,
+            )
+          : null;
+        const action = existingTabReviewAction("off", busy, isAgentId(fg) ? fg : null);
+        if (action === "blocked") throw new ReviewBlockedError(t("reply.reviewBusy"));
+        if (action === "launch") launch = preferredAgent(existing.agent, inst);
       }
       const filePath = await invoke<string>("reply_write_temp", { text: reply.text });
       const prompt = reviewPrompt(filePath);
       const target = existing ?? insertTabAfter(source, source.path, launch ?? undefined);
       setActiveId(target.id);
       const session = sessionFor(target);
+      // 送給目前分頁時 activeId 沒變，不會觸發切換分頁的聚焦；從側欄選單點完要把焦點還給終端機
+      if (target.id === fromId) requestAnimationFrame(() => session.focus());
       if (launch) {
         if (launch === "codex") {
           session.launched(launch, true);
@@ -1326,6 +1344,7 @@ export default function App() {
             activity={activities[activeTab.id] ?? EMPTY_ACTIVITY}
             replySignal={replySignals[activeTab.path] ?? 0}
             reviewTargets={reviewTargets}
+            reviewCurrent={reviewCurrent}
             reviewNewAgents={reviewNewAgents}
             onSendReview={sendForReview}
             light={lightUi}
