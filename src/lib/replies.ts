@@ -6,6 +6,8 @@ export interface Reply {
   at: number;
   agent: string;
   session?: string;
+  /** 寫這則回覆的分頁 id；送去審查時不列出原分頁（舊版存的回覆沒有這個欄位） */
+  tab?: string;
   /** 完整回覆（Markdown） */
   text: string;
 }

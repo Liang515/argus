@@ -36,7 +36,36 @@ pub struct Reply {
     /// agent 的對話 id（之後「送回原分頁」等功能用得到）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
+    /// 寫這則回覆的 Argus 分頁 id（[`crate::hook::TAB_ENV`]）：送去審查時不列出原分頁，避免自我審查。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tab: Option<String>,
     pub text: String,
+}
+
+/// 回覆從哪個分頁來：分頁開啟時的專案目錄與分頁 id，都由 PTY 寫進環境變數。
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ReplyOrigin {
+    pub project: Option<String>,
+    pub tab: Option<String>,
+}
+
+impl ReplyOrigin {
+    /// hook 執行時從環境變數讀取；空字串視為沒有。
+    pub fn from_env() -> Self {
+        let var = |name: &str| std::env::var(name).ok().filter(|v| !v.trim().is_empty());
+        Self {
+            project: var(PROJECT_ENV),
+            tab: var(crate::hook::TAB_ENV),
+        }
+    }
+
+    fn project(&self) -> Option<&str> {
+        self.project.as_deref().filter(|p| !p.trim().is_empty())
+    }
+
+    fn tab(&self) -> Option<String> {
+        self.tab.clone().filter(|t| !t.trim().is_empty())
+    }
 }
 
 pub fn default_dir() -> Option<PathBuf> {
@@ -165,6 +194,7 @@ fn next_id(at: u64) -> String {
 fn save_reply(
     dir: &Path,
     project: &str,
+    tab: Option<String>,
     agent: &str,
     session: Option<String>,
     text: &str,
@@ -179,6 +209,7 @@ fn save_reply(
         at,
         agent: agent.into(),
         session,
+        tab,
         text: clip_bytes(trimmed, MAX_REPLY_BYTES),
     };
     append(dir, project, &reply).ok()?;
@@ -187,11 +218,11 @@ fn save_reply(
 
 /// 從已解析的 Stop hook 資料存一則回覆，回傳存檔 id；不是 Stop、沒有回覆內容或存不了就是 None。
 /// 同時支援 Claude Code（snake_case）與 agy（camelCase＋`transcriptPath`）。
-/// `project_override` 是分頁開啟時的專案路徑（[`PROJECT_ENV`]），優先使用它讓在子目錄執行的 agent
-/// 仍歸到同一個分頁的專案。
-pub fn record_from_value(dir: &Path, v: &Value, project_override: Option<&str>) -> Option<String> {
-    let project = project_override
-        .filter(|p| !p.trim().is_empty())
+/// `origin.project` 是分頁開啟時的專案路徑（[`PROJECT_ENV`]），優先使用它讓在子目錄執行的 agent
+/// 仍歸到同一個分頁的專案；`origin.tab` 記下寫這則回覆的分頁。
+pub fn record_from_value(dir: &Path, v: &Value, origin: &ReplyOrigin) -> Option<String> {
+    let project = origin
+        .project()
         .or_else(|| v.get("cwd").and_then(Value::as_str))?;
     if v.get("hookEventName").and_then(Value::as_str) == Some("Stop") {
         if v.get("terminationReason").and_then(Value::as_str) == Some("USER_CANCELED") {
@@ -204,7 +235,7 @@ pub fn record_from_value(dir: &Path, v: &Value, project_override: Option<&str>) 
             .and_then(Value::as_str)
             .filter(|s| !s.trim().is_empty())
             .map(str::to_string);
-        return save_reply(dir, project, "agy", session, &text);
+        return save_reply(dir, project, origin.tab(), "agy", session, &text);
     }
     if v.get("hook_event_name").and_then(Value::as_str) != Some("Stop") {
         return None;
@@ -222,16 +253,16 @@ pub fn record_from_value(dir: &Path, v: &Value, project_override: Option<&str>) 
         .get("session_id")
         .and_then(Value::as_str)
         .map(str::to_string);
-    save_reply(dir, project, "claude", session, &text)
+    save_reply(dir, project, origin.tab(), "claude", session, &text)
 }
 
 /// 從 Codex `notify` 的 `agent-turn-complete` 資料存一則回覆。
-pub fn record_codex_value(dir: &Path, v: &Value, project_override: Option<&str>) -> Option<String> {
+pub fn record_codex_value(dir: &Path, v: &Value, origin: &ReplyOrigin) -> Option<String> {
     if v.get("type").and_then(Value::as_str) != Some("agent-turn-complete") {
         return None;
     }
-    let project = project_override
-        .filter(|p| !p.trim().is_empty())
+    let project = origin
+        .project()
         .or_else(|| v.get("cwd").and_then(Value::as_str))?;
     let text = v.get("last-assistant-message").and_then(Value::as_str)?;
     let session = v
@@ -239,13 +270,13 @@ pub fn record_codex_value(dir: &Path, v: &Value, project_override: Option<&str>)
         .and_then(Value::as_str)
         .filter(|s| !s.trim().is_empty())
         .map(str::to_string);
-    save_reply(dir, project, "codex", session, text)
+    save_reply(dir, project, origin.tab(), "codex", session, text)
 }
 
 #[cfg(test)]
 pub fn record_from_payload(dir: &Path, payload: &str) -> Option<String> {
     let v: Value = serde_json::from_str(payload).ok()?;
-    record_from_value(dir, &v, None)
+    record_from_value(dir, &v, &ReplyOrigin::default())
 }
 
 fn read_all(file: &Path) -> Vec<Reply> {
@@ -459,6 +490,8 @@ mod tests {
         assert_eq!(listed[0].text, "第二則");
         assert_eq!(listed[0].agent, "claude");
         assert_eq!(listed[0].session.as_deref(), Some("s1"));
+        // 沒有分頁 id 時不寫 tab 欄位，舊版存的回覆也能照常讀
+        assert_eq!(listed[0].tab, None);
     }
 
     #[test]
@@ -468,10 +501,15 @@ mod tests {
         let subdir = project.path().join("packages").join("app");
         fs::create_dir_all(&subdir).unwrap();
         let v: Value = serde_json::from_str(&stop(&subdir, json!("從子目錄回覆"))).unwrap();
-        record_from_value(dir.path(), &v, Some(&project.path().to_string_lossy())).unwrap();
+        let origin = ReplyOrigin {
+            project: Some(project.path().to_string_lossy().into_owned()),
+            tab: Some("tab-a".into()),
+        };
+        record_from_value(dir.path(), &v, &origin).unwrap();
         let listed = list(dir.path(), &project.path().to_string_lossy());
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].text, "從子目錄回覆");
+        assert_eq!(listed[0].tab.as_deref(), Some("tab-a"));
         assert!(list(dir.path(), &subdir.to_string_lossy()).is_empty());
     }
 
@@ -648,14 +686,18 @@ mod tests {
             "input-messages": ["幫我看一下"],
             "last-assistant-message": "已經修好了。",
         });
-        let id =
-            record_codex_value(&store, &payload, Some(&project.path().to_string_lossy())).unwrap();
+        let origin = ReplyOrigin {
+            project: Some(project.path().to_string_lossy().into_owned()),
+            tab: Some("tab-c".into()),
+        };
+        let id = record_codex_value(&store, &payload, &origin).unwrap();
         let listed = list(&store, &project.path().to_string_lossy());
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].id, id);
         assert_eq!(listed[0].agent, "codex");
         assert_eq!(listed[0].session.as_deref(), Some("thr-42"));
         assert_eq!(listed[0].text, "已經修好了。");
+        assert_eq!(listed[0].tab.as_deref(), Some("tab-c"));
 
         // 其他事件或空白回覆不存
         let other = json!({
@@ -663,13 +705,13 @@ mod tests {
             "cwd": project.path(),
             "last-assistant-message": "ignored",
         });
-        assert!(record_codex_value(&store, &other, None).is_none());
+        assert!(record_codex_value(&store, &other, &ReplyOrigin::default()).is_none());
         let empty = json!({
             "type": "agent-turn-complete",
             "cwd": project.path(),
             "last-assistant-message": "   ",
         });
-        assert!(record_codex_value(&store, &empty, None).is_none());
+        assert!(record_codex_value(&store, &empty, &ReplyOrigin::default()).is_none());
     }
 
     #[test]
@@ -713,7 +755,7 @@ mod tests {
             "terminationReason": "NO_TOOL_CALL",
             "transcriptPath": compact,
         });
-        let id = record_from_value(&store, &payload, None).unwrap();
+        let id = record_from_value(&store, &payload, &ReplyOrigin::default()).unwrap();
         let listed = list(&store, &project.path().to_string_lossy());
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].id, id);
@@ -729,7 +771,7 @@ mod tests {
             "terminationReason": "USER_CANCELED",
             "transcriptPath": full,
         });
-        assert!(record_from_value(&store, &canceled, None).is_none());
+        assert!(record_from_value(&store, &canceled, &ReplyOrigin::default()).is_none());
 
         // 本輪沒有回覆（最後是 USER_INPUT + tool）時，不應重複存上一輪的回覆
         let no_reply = logs.join("no_reply.jsonl");
@@ -752,6 +794,6 @@ mod tests {
             "terminationReason": "ERROR",
             "transcriptPath": no_reply,
         });
-        assert!(record_from_value(&store, &stopped_empty, None).is_none());
+        assert!(record_from_value(&store, &stopped_empty, &ReplyOrigin::default()).is_none());
     }
 }

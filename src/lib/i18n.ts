@@ -68,6 +68,10 @@ const zh = {
   "reply.reviewHere": "這個分頁",
   "reply.reviewOtherTabs": "其他分頁",
   "reply.reviewNoTabs": "這個專案沒有其他分頁，可以在這個分頁審查，或開一個新分頁。",
+  "reply.reviewNoTabsNew": "這個專案沒有其他分頁可以審查，可以開一個新分頁。",
+  "reply.reviewSkippedSource": "已略過寫這則回覆的分頁，避免自我審查",
+  "reply.reviewSameAgent": "同 AI",
+  "reply.reviewSameAgentTitle": "和寫這則回覆的是同一種 AI，審查可能不夠獨立",
   "reply.reviewOffline": "未啟動 agent",
   "reply.reviewWillLaunch": "啟動 {agent}",
   "reply.reviewWillLaunchTitle":
@@ -340,6 +344,12 @@ const en: Record<MessageKey, string> = {
   "reply.reviewOtherTabs": "Other tabs",
   "reply.reviewNoTabs":
     "No other tabs in this project. Review in this tab or open a new one below.",
+  "reply.reviewNoTabsNew": "No other tabs in this project can review it. Open a new one below.",
+  "reply.reviewSkippedSource":
+    "The tab that wrote this reply is left out, so it won't review itself",
+  "reply.reviewSameAgent": "same AI",
+  "reply.reviewSameAgentTitle":
+    "Same AI as the one that wrote this reply; the review may be less independent",
   "reply.reviewOffline": "No agent running",
   "reply.reviewWillLaunch": "Start {agent}",
   "reply.reviewWillLaunchTitle":

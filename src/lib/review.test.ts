@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   currentReviewTarget,
+  excludeSourceTab,
   existingTabReviewAction,
+  isSameAgentAsReply,
   orderReviewTargetsForReply,
   PENDING_REVIEW_TTL_MS,
   pendingReviewStep,
@@ -228,6 +230,32 @@ describe("preferCurrentReviewTarget", () => {
       disabled: true,
     };
     expect(preferCurrentReviewTarget(disabledTab, "agy")).toBe(false);
+  });
+});
+
+describe("excludeSourceTab", () => {
+  const targets = [{ tab: tab("t1", "/repo") }, { tab: tab("t2", "/repo") }];
+
+  it("移除寫這則回覆的原分頁，其餘維持順序", () => {
+    expect(excludeSourceTab(targets, "t1").map((x) => x.tab.id)).toEqual(["t2"]);
+  });
+
+  it("原分頁是目前分頁時，單一目標也會被排除", () => {
+    expect(excludeSourceTab([{ tab: tab("t2", "/repo") }], "t2")).toEqual([]);
+  });
+
+  it("舊版回覆沒有分頁 id、或原分頁已關閉時全部保留", () => {
+    expect(excludeSourceTab(targets, undefined)).toBe(targets);
+    expect(excludeSourceTab(targets, "gone").map((x) => x.tab.id)).toEqual(["t1", "t2"]);
+  });
+});
+
+describe("isSameAgentAsReply", () => {
+  it("只有已知且相同的 agent 才標成同 AI", () => {
+    expect(isSameAgentAsReply("claude", "claude")).toBe(true);
+    expect(isSameAgentAsReply("codex", "claude")).toBe(false);
+    expect(isSameAgentAsReply("claude", undefined)).toBe(false);
+    expect(isSameAgentAsReply("claude", "unknown")).toBe(false);
   });
 });
 

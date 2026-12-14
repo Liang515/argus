@@ -448,12 +448,12 @@ pub fn codex_prompt(v: &Value) -> Option<Event> {
 pub fn summarize_and_record(
     payload: &str,
     replies_dir: Option<&Path>,
-    project: Option<&str>,
+    origin: &crate::replies::ReplyOrigin,
 ) -> Option<Event> {
     let v: Value = serde_json::from_str(payload).ok()?;
     match summarize_value(&v)? {
         Event::Stop { .. } => Some(Event::Stop {
-            reply: replies_dir.and_then(|dir| crate::replies::record_from_value(dir, &v, project)),
+            reply: replies_dir.and_then(|dir| crate::replies::record_from_value(dir, &v, origin)),
         }),
         event => Some(event),
     }
@@ -470,8 +470,8 @@ pub fn hook_summary_main() {
         return;
     }
     let replies_dir = crate::replies::default_dir();
-    let project = std::env::var(crate::replies::PROJECT_ENV).ok();
-    if let Some(event) = summarize_and_record(&payload, replies_dir.as_deref(), project.as_deref())
+    let origin = crate::replies::ReplyOrigin::from_env();
+    if let Some(event) = summarize_and_record(&payload, replies_dir.as_deref(), &origin)
         && let Ok(line) = serde_json::to_string(&event)
     {
         println!("{line}");

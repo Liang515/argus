@@ -10,6 +10,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::activity;
+use crate::replies::ReplyOrigin;
 
 /// pipe 名稱與分頁 id 由 Argus 開分頁時放進環境變數，hook 從 agent 繼承。
 pub const PIPE_ENV: &str = "ARGUS_PIPE";
@@ -41,7 +42,7 @@ fn classify<'a>(state: &'a str, payload: &str) -> &'a str {
 /// 正式程式改用 [`osc_messages_with`]，這個只留給測試。
 #[cfg(test)]
 pub fn osc_messages(state: &str, agent: Option<&str>, payload: &str) -> Vec<String> {
-    osc_messages_with(state, agent, payload, None, None)
+    osc_messages_with(state, agent, payload, None, &ReplyOrigin::default())
 }
 
 /// 同 [`osc_messages`]，回覆結束時另外把完整回覆存到 `replies_dir`（見 replies.rs）。
@@ -50,14 +51,14 @@ pub fn osc_messages_with(
     agent: Option<&str>,
     payload: &str,
     replies_dir: Option<&std::path::Path>,
-    project: Option<&str>,
+    origin: &ReplyOrigin,
 ) -> Vec<String> {
     let state = classify(state, payload);
     let mut out = vec![match agent {
         Some(agent) => format!("argus;{state};{agent}"),
         None => format!("argus;{state}"),
     }];
-    if let Some(event) = activity::summarize_and_record(payload, replies_dir, project)
+    if let Some(event) = activity::summarize_and_record(payload, replies_dir, origin)
         && let Ok(json) = serde_json::to_string(&event)
     {
         out.push(format!("argus-activity;{json}"));
@@ -71,7 +72,7 @@ pub fn osc_messages_with(
 pub fn codex_osc_messages(
     payload: &str,
     replies_dir: Option<&std::path::Path>,
-    project: Option<&str>,
+    origin: &ReplyOrigin,
 ) -> Vec<String> {
     let Ok(v) = serde_json::from_str::<serde_json::Value>(payload) else {
         return Vec::new();
@@ -87,7 +88,7 @@ pub fn codex_osc_messages(
         out.push(format!("argus-activity;{json}"));
     }
     out.push("argus;done;codex".into());
-    let reply = replies_dir.and_then(|dir| crate::replies::record_codex_value(dir, &v, project));
+    let reply = replies_dir.and_then(|dir| crate::replies::record_codex_value(dir, &v, origin));
     if let Ok(json) = serde_json::to_string(&activity::Event::Stop { reply }) {
         out.push(format!("argus-activity;{json}"));
     }
@@ -204,8 +205,8 @@ pub fn hook_codex_main() {
     }
     run_codex_user_notify(&payload);
     let replies_dir = crate::replies::default_dir();
-    let project = std::env::var(crate::replies::PROJECT_ENV).ok();
-    for line in codex_osc_messages(&payload, replies_dir.as_deref(), project.as_deref()) {
+    let origin = ReplyOrigin::from_env();
+    for line in codex_osc_messages(&payload, replies_dir.as_deref(), &origin) {
         println!("{line}");
     }
 }
@@ -252,11 +253,10 @@ pub fn hook_main(args: &[String]) {
             let (Ok(pipe), Ok(id)) = (std::env::var(PIPE_ENV), std::env::var(TAB_ENV)) else {
                 return;
             };
-            let project = std::env::var(crate::replies::PROJECT_ENV).ok();
             let osc = codex_osc_messages(
                 payload,
                 crate::replies::default_dir().as_deref(),
-                project.as_deref(),
+                &ReplyOrigin::from_env(),
             );
             if !osc.is_empty()
                 && let Ok(bytes) = serde_json::to_vec(&HookMessage { id, osc })
@@ -275,7 +275,6 @@ pub fn hook_main(args: &[String]) {
     if let Some((state, agent)) = parsed
         && let (Ok(pipe), Ok(id)) = (std::env::var(PIPE_ENV), std::env::var(TAB_ENV))
     {
-        let project = std::env::var(crate::replies::PROJECT_ENV).ok();
         let message = HookMessage {
             id,
             osc: osc_messages_with(
@@ -283,7 +282,7 @@ pub fn hook_main(args: &[String]) {
                 agent,
                 &payload,
                 crate::replies::default_dir().as_deref(),
-                project.as_deref(),
+                &ReplyOrigin::from_env(),
             ),
         };
         if let Ok(bytes) = serde_json::to_vec(&message) {
@@ -586,7 +585,7 @@ mod tests {
             "last-assistant-message": "全部通過。",
         })
         .to_string();
-        let osc = codex_osc_messages(&payload, Some(dir.path()), None);
+        let osc = codex_osc_messages(&payload, Some(dir.path()), &ReplyOrigin::default());
         assert_eq!(osc.len(), 4);
         assert_eq!(osc[0], "argus;running;codex");
         assert!(osc[1].starts_with("argus-activity;{\"k\":\"prompt\""));
@@ -609,13 +608,15 @@ mod tests {
         })
         .to_string();
         assert_eq!(
-            codex_osc_messages(&minimal, Some(dir.path()), None),
+            codex_osc_messages(&minimal, Some(dir.path()), &ReplyOrigin::default()),
             vec!["argus;done;codex", "argus-activity;{\"k\":\"stop\"}"]
         );
 
         // 非 agent-turn-complete 或非 JSON 不送任何訊號
-        assert!(codex_osc_messages(r#"{"type":"other"}"#, None, None).is_empty());
-        assert!(codex_osc_messages("not json", None, None).is_empty());
+        assert!(
+            codex_osc_messages(r#"{"type":"other"}"#, None, &ReplyOrigin::default()).is_empty()
+        );
+        assert!(codex_osc_messages("not json", None, &ReplyOrigin::default()).is_empty());
     }
 
     #[test]

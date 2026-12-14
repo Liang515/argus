@@ -108,6 +108,20 @@ export function orderReviewTargetsForReply(
     .map((x) => x.target);
 }
 
+/**
+ * 排除寫這則回覆的原分頁：它記得自己當初的想法，請它審查幾乎只會替自己背書。
+ * 舊版存的回覆沒有分頁 id，就全部保留。
+ */
+export function excludeSourceTab<T extends { tab: Tab }>(targets: T[], sourceTab?: string): T[] {
+  if (!sourceTab) return targets;
+  return targets.filter((target) => target.tab.id !== sourceTab);
+}
+
+/** 審查目的地的 agent 是否和寫這則回覆的相同（選單上加「同 AI」小字提醒，但不隱藏）。 */
+export function isSameAgentAsReply(agent: AgentId, replyAgent?: string): boolean {
+  return isAgentId(replyAgent) && agent === replyAgent;
+}
+
 /** 啟動 agent 後等待填入的審查指令；超過期限還沒就緒就放棄，不在之後突然填入。 */
 export interface PendingReview {
   prompt: string;

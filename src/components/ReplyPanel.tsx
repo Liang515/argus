@@ -6,6 +6,8 @@ import { t, translateError } from "../lib/i18n";
 import { relativeTime } from "../lib/recap";
 import { nextOpenReply, type Reply, replyExcerpt } from "../lib/replies";
 import {
+  excludeSourceTab,
+  isSameAgentAsReply,
   orderReviewTargetsForReply,
   preferCurrentReviewTarget,
   type ReviewDestination,
@@ -121,8 +123,17 @@ export function ReplyPanel({
                 <div className="mb-2 flex items-center justify-between gap-2 select-none">
                   <ReviewMenuButton
                     reply={r}
-                    targets={orderReviewTargetsForReply(reviewTargets, r.agent)}
-                    current={reviewCurrent}
+                    targets={orderReviewTargetsForReply(
+                      excludeSourceTab(reviewTargets, r.tab),
+                      r.agent,
+                    )}
+                    current={reviewCurrent && excludeSourceTab([reviewCurrent], r.tab)[0]}
+                    skippedSource={
+                      !!r.tab &&
+                      [...reviewTargets, ...(reviewCurrent ? [reviewCurrent] : [])].some(
+                        (item) => item.tab.id === r.tab,
+                      )
+                    }
                     newAgents={reviewLaunchAgentsForReply(reviewNewAgents, r.agent)}
                     onSend={onSendReview}
                   />
@@ -142,12 +153,15 @@ function ReviewMenuButton({
   reply,
   targets,
   current,
+  skippedSource,
   newAgents,
   onSend,
 }: {
   reply: Reply;
   targets: ReviewTarget[];
   current?: ReviewTarget;
+  /** 寫這則回覆的分頁還開著、已從選單排除：顯示一行小字說明它為何不見 */
+  skippedSource: boolean;
   newAgents: AgentId[];
   onSend: (reply: Reply, dest: ReviewDestination) => Promise<void>;
 }) {
@@ -216,6 +230,14 @@ function ReviewMenuButton({
     }
   };
   const pick = (target: ReviewTarget) => send({ kind: "tab", tabId: target.tab.id });
+  const item = (target: ReviewTarget) => (
+    <ReviewTargetItem
+      key={target.tab.id}
+      target={target}
+      sameAgent={isSameAgentAsReply(target.agent, reply.agent)}
+      onPick={pick}
+    />
+  );
   const currentFirst = preferCurrentReviewTarget(current, reply.agent);
   const hasCodexLaunch =
     newAgents.includes("codex") ||
@@ -257,16 +279,14 @@ function ReviewMenuButton({
                 <CornerDownLeft size={11} />
                 {t("reply.reviewHere")}
               </p>
-              <ReviewTargetItem target={current} onPick={pick} />
+              {item(current)}
               {targets.length > 0 && (
                 <>
                   <div className="my-1 border-t border-deck-border/70" />
                   <p className="px-2.5 pt-1 pb-0.5 text-[11px] text-deck-muted">
                     {t("reply.reviewOtherTabs")}
                   </p>
-                  {targets.map((item) => (
-                    <ReviewTargetItem key={item.tab.id} target={item} onPick={pick} />
-                  ))}
+                  {targets.map(item)}
                 </>
               )}
             </>
@@ -274,12 +294,10 @@ function ReviewMenuButton({
             <>
               {targets.length === 0 && (
                 <p className="px-2.5 py-2 text-[11.5px] text-deck-muted">
-                  {t("reply.reviewNoTabs")}
+                  {t(current ? "reply.reviewNoTabs" : "reply.reviewNoTabsNew")}
                 </p>
               )}
-              {targets.map((item) => (
-                <ReviewTargetItem key={item.tab.id} target={item} onPick={pick} />
-              ))}
+              {targets.map(item)}
               {current && (
                 <>
                   <div className="my-1 border-t border-deck-border/70" />
@@ -287,7 +305,7 @@ function ReviewMenuButton({
                     <CornerDownLeft size={11} />
                     {t("reply.reviewHere")}
                   </p>
-                  <ReviewTargetItem target={current} onPick={pick} />
+                  {item(current)}
                 </>
               )}
             </>
@@ -316,14 +334,18 @@ function ReviewMenuButton({
                   <span className="min-w-0 flex-1 truncate">
                     {t("reply.reviewNewWith", { agent: agentLabel(agent) })}
                   </span>
+                  {isSameAgentAsReply(agent, reply.agent) && <SameAgentTag />}
                 </button>
               ))}
             </>
           )}
-          {(targets.length > 0 || current || newAgents.length > 0) && (
-            <p className="mt-1 border-t border-deck-border/60 px-2.5 pt-1.5 pb-1 text-[11px] text-deck-muted">
-              {t(hasCodexLaunch ? "reply.reviewFooterCodex" : "reply.reviewFooter")}
-            </p>
+          {(skippedSource || targets.length > 0 || current || newAgents.length > 0) && (
+            <div className="mt-1 space-y-0.5 border-t border-deck-border/60 px-2.5 pt-1.5 pb-1 text-[11px] text-deck-muted">
+              {skippedSource && <p>{t("reply.reviewSkippedSource")}</p>}
+              {(targets.length > 0 || current || newAgents.length > 0) && (
+                <p>{t(hasCodexLaunch ? "reply.reviewFooterCodex" : "reply.reviewFooter")}</p>
+              )}
+            </div>
           )}
         </div>
       )}
@@ -331,11 +353,25 @@ function ReviewMenuButton({
   );
 }
 
+/** 「同 AI」小字：選項照樣可選，只提醒審查可能不夠獨立。 */
+function SameAgentTag() {
+  return (
+    <span
+      title={t("reply.reviewSameAgentTitle")}
+      className="shrink-0 rounded border border-deck-border/80 px-1 text-[10.5px] leading-4 text-deck-muted"
+    >
+      {t("reply.reviewSameAgent")}
+    </span>
+  );
+}
+
 function ReviewTargetItem({
   target,
+  sameAgent,
   onPick,
 }: {
   target: ReviewTarget;
+  sameAgent: boolean;
   onPick: (target: ReviewTarget) => Promise<void>;
 }) {
   return (
@@ -369,6 +405,7 @@ function ReviewTargetItem({
             ? t("reply.reviewWillLaunch", { agent: agentLabel(target.agent) })
             : agentLabel(target.agent)}
       </span>
+      {sameAgent && !target.disabled && <SameAgentTag />}
     </button>
   );
 }
