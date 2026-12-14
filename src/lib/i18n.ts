@@ -64,14 +64,13 @@ const zh = {
   "side.tabHandoff": "交接",
   "reply.empty": "agent 每次做完，對你說的話會留在這裡（最近 20 則，重開 Argus 也還在）。",
   "reply.review": "送去審查",
-  "reply.reviewTitle": "把回覆存成暫存檔，交給這個分頁、同專案的其他分頁或新 agent 審查",
+  "reply.reviewTitle":
+    "把回覆存成暫存檔，交給同專案的分頁或新 agent 審查（寫這則回覆的分頁不列出，避免自我審查）",
   "reply.reviewHere": "這個分頁",
-  "reply.reviewOtherTabs": "其他分頁",
-  "reply.reviewNoTabs": "這個專案沒有其他分頁，可以在這個分頁審查，或開一個新分頁。",
-  "reply.reviewNoTabsNew": "這個專案沒有其他分頁可以審查，可以開一個新分頁。",
-  "reply.reviewSkippedSource": "已略過寫這則回覆的分頁，避免自我審查",
+  "reply.reviewNone": "沒有可以審查的分頁或 agent",
   "reply.reviewSameAgent": "同 AI",
   "reply.reviewSameAgentTitle": "和寫這則回覆的是同一種 AI，審查可能不夠獨立",
+  "reply.reviewFillTitle": "{path}\n只會填入輸入框，確認後再按 Enter 送出",
   "reply.reviewOffline": "未啟動 agent",
   "reply.reviewWillLaunch": "啟動 {agent}",
   "reply.reviewWillLaunchTitle":
@@ -84,9 +83,6 @@ const zh = {
   "reply.reviewNewCodexTitle": "在同一個資料夾開新分頁並啟動 Codex，直接開始審查",
   "reply.reviewBusy":
     "那個分頁有程式在前景執行，但沒偵測到 agent（燈號未亮），無法自動填入。請改開新分頁審查",
-  "reply.reviewFooter": "只會填入輸入框，確認後再按 Enter 送出",
-  "reply.reviewFooterCodex":
-    "既有分頁與 Claude／Antigravity 只填草稿；新啟動的 Codex 會直接開始審查",
   "reply.reviewPrompt": "請審查這份回覆：{path}",
   "reply.reviewFailed": "無法建立審查暫存檔：{err}",
   "act.empty": "Claude 或 Antigravity 開始工作後，這裡會即時顯示計畫和每一步動作。",
@@ -339,17 +335,13 @@ const en: Record<MessageKey, string> = {
     "Each time an agent finishes, what it told you stays here (the last 20, kept after Argus restarts).",
   "reply.review": "Send for review",
   "reply.reviewTitle":
-    "Save this reply to a temp file and ask this tab, another tab in this project, or a new agent to review it",
+    "Save this reply to a temp file and ask a tab in this project or a new agent to review it (the tab that wrote it is left out, so it won't review itself)",
   "reply.reviewHere": "This tab",
-  "reply.reviewOtherTabs": "Other tabs",
-  "reply.reviewNoTabs":
-    "No other tabs in this project. Review in this tab or open a new one below.",
-  "reply.reviewNoTabsNew": "No other tabs in this project can review it. Open a new one below.",
-  "reply.reviewSkippedSource":
-    "The tab that wrote this reply is left out, so it won't review itself",
+  "reply.reviewNone": "No tab or agent can review it",
   "reply.reviewSameAgent": "same AI",
   "reply.reviewSameAgentTitle":
     "Same AI as the one that wrote this reply; the review may be less independent",
+  "reply.reviewFillTitle": "{path}\nFills the input box only — press Enter there when ready",
   "reply.reviewOffline": "No agent running",
   "reply.reviewWillLaunch": "Start {agent}",
   "reply.reviewWillLaunchTitle":
@@ -364,9 +356,6 @@ const en: Record<MessageKey, string> = {
     "Open a new tab in the same folder, start Codex, and begin the review right away",
   "reply.reviewBusy":
     "A program is running in that tab but no agent was detected (no status light), so the prompt can't be filled in. Review in a new tab instead",
-  "reply.reviewFooter": "Fills the input box only — press Enter there when ready",
-  "reply.reviewFooterCodex":
-    "Existing tabs, Claude, and Antigravity get a draft prompt; newly launched Codex starts right away",
   "reply.reviewPrompt": "Please review this reply: {path}",
   "reply.reviewFailed": "Couldn't create temp review file: {err}",
   "act.empty":

@@ -8,7 +8,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Old
 
 ### Changed
 
-- **No self-review from the original tab**: replies now record which Argus tab wrote them, and "Send for review" leaves that tab out (a short note explains why). Tabs, new-tab options and "This tab" running the same AI as the reply stay available but show a small "same AI" tag. Replies saved by earlier versions have no tab id, so every tab is still listed for them.
+- **No self-review from the original tab**: replies now record which Argus tab wrote them, and "Send for review" leaves that tab out. Tabs, new-tab options and "This tab" running the same AI as the reply stay available but show a small "same AI" tag. Replies saved by earlier versions have no tab id, so every tab is still listed for them.
+- **Simpler review menu with a fixed layout**: "This tab" is always the first entry (it no longer jumps between the top and the middle), followed by the other tabs and then "New tab". The empty-state sentence and footer notes are gone; why the original tab is missing and whether an option only fills a draft are now in the tooltips.
 
 ## [0.1.49] - 2026-12-13
 

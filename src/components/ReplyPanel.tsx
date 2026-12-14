@@ -1,19 +1,17 @@
 import { invoke } from "@tauri-apps/api/core";
-import { ChevronDown, CornerDownLeft, Plus, SendHorizontal } from "lucide-react";
+import { ChevronDown, Plus, SendHorizontal } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AGENTS, type AgentId } from "../lib/agents";
 import { t, translateError } from "../lib/i18n";
 import { relativeTime } from "../lib/recap";
 import { nextOpenReply, type Reply, replyExcerpt } from "../lib/replies";
 import {
-  excludeSourceTab,
   isSameAgentAsReply,
-  orderReviewTargetsForReply,
-  preferCurrentReviewTarget,
   type ReviewDestination,
   type ReviewTarget,
   reviewErrorText,
   reviewLaunchAgentsForReply,
+  reviewMenuTabs,
 } from "../lib/review";
 import { MarkdownView } from "./MarkdownView";
 import { StatusDot } from "./TabBar";
@@ -123,17 +121,7 @@ export function ReplyPanel({
                 <div className="mb-2 flex items-center justify-between gap-2 select-none">
                   <ReviewMenuButton
                     reply={r}
-                    targets={orderReviewTargetsForReply(
-                      excludeSourceTab(reviewTargets, r.tab),
-                      r.agent,
-                    )}
-                    current={reviewCurrent && excludeSourceTab([reviewCurrent], r.tab)[0]}
-                    skippedSource={
-                      !!r.tab &&
-                      [...reviewTargets, ...(reviewCurrent ? [reviewCurrent] : [])].some(
-                        (item) => item.tab.id === r.tab,
-                      )
-                    }
+                    tabs={reviewMenuTabs(reviewTargets, reviewCurrent, r.tab, r.agent)}
                     newAgents={reviewLaunchAgentsForReply(reviewNewAgents, r.agent)}
                     onSend={onSendReview}
                   />
@@ -148,20 +136,19 @@ export function ReplyPanel({
   );
 }
 
-/** 頁內浮層選單（不用 modal，不擋輸入）：把回覆寫進暫存檔並填進目標分頁輸入框。 */
+/**
+ * 頁內浮層選單（不用 modal，不擋輸入）：把回覆寫進暫存檔並填進目標分頁輸入框。
+ * 版面固定：「這個分頁」→ 其他分頁 →「開新分頁」；說明只放在 tooltip，不在選單裡加小字。
+ */
 function ReviewMenuButton({
   reply,
-  targets,
-  current,
-  skippedSource,
+  tabs,
   newAgents,
   onSend,
 }: {
   reply: Reply;
-  targets: ReviewTarget[];
-  current?: ReviewTarget;
-  /** 寫這則回覆的分頁還開著、已從選單排除：顯示一行小字說明它為何不見 */
-  skippedSource: boolean;
+  /** 已排除原分頁：目前分頁固定第一，其他分頁接在後面 */
+  tabs: { current?: ReviewTarget; others: ReviewTarget[] };
   newAgents: AgentId[];
   onSend: (reply: Reply, dest: ReviewDestination) => Promise<void>;
 }) {
@@ -230,20 +217,16 @@ function ReviewMenuButton({
     }
   };
   const pick = (target: ReviewTarget) => send({ kind: "tab", tabId: target.tab.id });
-  const item = (target: ReviewTarget) => (
+  const item = (target: ReviewTarget, label = target.label) => (
     <ReviewTargetItem
       key={target.tab.id}
       target={target}
+      label={label}
       sameAgent={isSameAgentAsReply(target.agent, reply.agent)}
       onPick={pick}
     />
   );
-  const currentFirst = preferCurrentReviewTarget(current, reply.agent);
-  const hasCodexLaunch =
-    newAgents.includes("codex") ||
-    [...targets, ...(current ? [current] : [])].some(
-      (item) => item.offline && !item.disabled && item.agent === "codex",
-    );
+  const hasTabs = !!tabs.current || tabs.others.length > 0;
 
   return (
     <div className="min-w-0">
@@ -273,46 +256,14 @@ function ReviewMenuButton({
           }}
           className="fixed z-40 max-h-[60vh] overflow-y-auto rounded-lg border border-deck-border bg-deck-panel p-1 shadow-xl"
         >
-          {currentFirst && current ? (
-            <>
-              <p className="flex items-center gap-1 px-2.5 pt-1 pb-0.5 text-[11px] text-deck-muted">
-                <CornerDownLeft size={11} />
-                {t("reply.reviewHere")}
-              </p>
-              {item(current)}
-              {targets.length > 0 && (
-                <>
-                  <div className="my-1 border-t border-deck-border/70" />
-                  <p className="px-2.5 pt-1 pb-0.5 text-[11px] text-deck-muted">
-                    {t("reply.reviewOtherTabs")}
-                  </p>
-                  {targets.map(item)}
-                </>
-              )}
-            </>
-          ) : (
-            <>
-              {targets.length === 0 && (
-                <p className="px-2.5 py-2 text-[11.5px] text-deck-muted">
-                  {t(current ? "reply.reviewNoTabs" : "reply.reviewNoTabsNew")}
-                </p>
-              )}
-              {targets.map(item)}
-              {current && (
-                <>
-                  <div className="my-1 border-t border-deck-border/70" />
-                  <p className="flex items-center gap-1 px-2.5 pt-1 pb-0.5 text-[11px] text-deck-muted">
-                    <CornerDownLeft size={11} />
-                    {t("reply.reviewHere")}
-                  </p>
-                  {item(current)}
-                </>
-              )}
-            </>
+          {tabs.current && item(tabs.current, t("reply.reviewHere"))}
+          {tabs.others.map((target) => item(target))}
+          {!hasTabs && newAgents.length === 0 && (
+            <p className="px-2.5 py-2 text-[11.5px] text-deck-muted">{t("reply.reviewNone")}</p>
           )}
           {newAgents.length > 0 && (
             <>
-              <div className="my-1 border-t border-deck-border/70" />
+              {hasTabs && <div className="my-1 border-t border-deck-border/70" />}
               <p className="flex items-center gap-1 px-2.5 pt-1 pb-0.5 text-[11px] text-deck-muted">
                 <Plus size={11} />
                 {t("reply.reviewNewTab")}
@@ -339,14 +290,6 @@ function ReviewMenuButton({
               ))}
             </>
           )}
-          {(skippedSource || targets.length > 0 || current || newAgents.length > 0) && (
-            <div className="mt-1 space-y-0.5 border-t border-deck-border/60 px-2.5 pt-1.5 pb-1 text-[11px] text-deck-muted">
-              {skippedSource && <p>{t("reply.reviewSkippedSource")}</p>}
-              {(targets.length > 0 || current || newAgents.length > 0) && (
-                <p>{t(hasCodexLaunch ? "reply.reviewFooterCodex" : "reply.reviewFooter")}</p>
-              )}
-            </div>
-          )}
         </div>
       )}
     </div>
@@ -367,10 +310,12 @@ function SameAgentTag() {
 
 function ReviewTargetItem({
   target,
+  label,
   sameAgent,
   onPick,
 }: {
   target: ReviewTarget;
+  label: string;
   sameAgent: boolean;
   onPick: (target: ReviewTarget) => Promise<void>;
 }) {
@@ -387,7 +332,9 @@ function ReviewTargetItem({
                 path: target.tab.path,
                 agent: agentLabel(target.agent),
               })
-            : target.tab.path
+            : target.disabled
+              ? target.tab.path
+              : t("reply.reviewFillTitle", { path: target.tab.path })
       }
       onClick={() => void onPick(target)}
       className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[12px] text-deck-text hover:bg-deck-hover disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent"
@@ -397,7 +344,7 @@ function ReviewTargetItem({
       ) : (
         <StatusDot status={target.status} agent={target.agent} active={false} />
       )}
-      <span className="min-w-0 flex-1 truncate">{target.label}</span>
+      <span className="min-w-0 flex-1 truncate">{label}</span>
       <span className="shrink-0 text-[11px] text-deck-muted">
         {target.disabled
           ? t("reply.reviewOffline")

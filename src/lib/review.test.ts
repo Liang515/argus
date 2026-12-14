@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { AgentId } from "./agents";
 import {
   currentReviewTarget,
   excludeSourceTab,
@@ -7,15 +8,16 @@ import {
   orderReviewTargetsForReply,
   PENDING_REVIEW_TTL_MS,
   pendingReviewStep,
-  preferCurrentReviewTarget,
   ReviewBlockedError,
   rankReviewTargets,
   reviewErrorText,
   reviewLaunchAgents,
   reviewLaunchAgentsForReply,
   reviewLaunchCommand,
+  reviewMenuTabs,
   reviewPrompt,
 } from "./review";
+import type { ClaudeStatus } from "./status";
 import type { Tab } from "./tabs";
 
 const tab = (id: string, path: string, agent?: string): Tab => ({ id, path, agent });
@@ -208,28 +210,37 @@ describe("orderReviewTargetsForReply", () => {
   });
 });
 
-describe("preferCurrentReviewTarget", () => {
-  it("目前分頁可用且不同於回覆來源 agent 時，優先把這個分頁排到最上方", () => {
-    const claudeTab = currentReviewTarget(
-      tab("c", "/repo", "claude"),
-      { c: "repo" },
-      { c: "idle" },
-      { c: "claude" },
-      ["claude", "agy"],
-    );
-    expect(preferCurrentReviewTarget(claudeTab, "agy")).toBe(true);
-    expect(preferCurrentReviewTarget(claudeTab, "codex")).toBe(true);
-    expect(preferCurrentReviewTarget(claudeTab, "claude")).toBe(false);
-    expect(preferCurrentReviewTarget(claudeTab, "custom")).toBe(false);
-    expect(preferCurrentReviewTarget(undefined, "agy")).toBe(false);
+describe("reviewMenuTabs", () => {
+  const target = (id: string, agent: AgentId, status: ClaudeStatus = "idle") =>
+    currentReviewTarget(tab(id, "/repo", agent), {}, { [id]: status }, { [id]: agent }, [
+      "claude",
+      "agy",
+    ]);
+
+  it("目前分頁不論 agent 是否和回覆相同，都固定列第一", () => {
+    const current = target("c", "claude");
+    const others = [target("t1", "claude"), target("t2", "agy")];
+    for (const replyAgent of ["agy", "claude", undefined]) {
+      expect(reviewMenuTabs(others, current, "src", replyAgent).current?.tab.id).toBe("c");
+    }
   });
 
-  it("目前分頁被停用時不提到最上方", () => {
-    const disabledTab = {
-      ...currentReviewTarget(tab("c", "/repo", "claude"), {}, {}, {}, ["claude"]),
-      disabled: true,
-    };
-    expect(preferCurrentReviewTarget(disabledTab, "agy")).toBe(false);
+  it("其他分頁排除原分頁，並把不同於回覆來源的 agent 排前面", () => {
+    const others = [target("src", "agy"), target("t1", "claude"), target("t2", "agy")];
+    const menu = reviewMenuTabs(others, target("c", "agy"), "src", "claude");
+    expect(menu.others.map((x) => x.tab.id)).toEqual(["t2", "t1"]);
+  });
+
+  it("目前分頁就是寫這則回覆的分頁時不列出", () => {
+    const menu = reviewMenuTabs([target("t1", "agy")], target("c", "claude"), "c", "claude");
+    expect(menu.current).toBeUndefined();
+    expect(menu.others.map((x) => x.tab.id)).toEqual(["t1"]);
+  });
+
+  it("沒有目前分頁時只回傳其他分頁", () => {
+    expect(reviewMenuTabs([target("t1", "agy")], undefined, undefined, "claude").current).toBe(
+      undefined,
+    );
   });
 });
 

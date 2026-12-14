@@ -74,17 +74,20 @@ export function reviewLaunchAgentsForReply(agents: AgentId[], replyAgent?: strin
 }
 
 /**
- * 決定審查選單是否應把「這個分頁」排在其他分頁上面：
- * 回覆是整個專案共用的，使用者常在別的分頁看完回覆後切回要負責審查的分頁再點「送去審查」。
- * 只要目前分頁可用且 agent 不同於寫這則回覆的 agent，就把它放到最上方，
- * 避免首選又指回原本寫這則回覆的 agent。
+ * 審查選單的分頁清單。版面固定，方便靠肌肉記憶點選：
+ * 目前分頁（只要不是寫這則回覆的分頁）永遠列第一，其他同專案分頁照 `orderReviewTargetsForReply` 接在後面。
+ * 寫這則回覆的原分頁一律排除。
  */
-export function preferCurrentReviewTarget(
+export function reviewMenuTabs(
+  targets: ReviewTarget[],
   current: ReviewTarget | undefined,
+  sourceTab?: string,
   replyAgent?: string,
-): boolean {
-  if (!current || current.disabled || !isAgentId(replyAgent)) return false;
-  return current.agent !== replyAgent;
+): { current?: ReviewTarget; others: ReviewTarget[] } {
+  return {
+    current: current && excludeSourceTab([current], sourceTab)[0],
+    others: orderReviewTargetsForReply(excludeSourceTab(targets, sourceTab), replyAgent),
+  };
 }
 
 /**

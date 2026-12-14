@@ -857,7 +857,8 @@ fn pgrp_pids(pgid: libc::pid_t) -> Vec<libc::pid_t> {
 }
 
 /// Windows：從單次行程快照沿著 shell 子孫樹找執行中的 agent（涵蓋原生執行檔與 npm `.cmd` 包裝出的子行程）。
-/// 已知限制：不跨行程讀取命令列（避免誤觸防毒偵測），因此沒有獨立子執行檔的純 JS `node.exe` 包裝不在此備援範圍內。
+/// 已知限制：不跨行程讀取命令列（避免誤觸防毒偵測），因此沒有獨立子執行檔的純 JS `node.exe` 包裝不在此備援範圍內，
+/// 也無法像 macOS 那樣排除 `claude -p`、`codex exec` 等非互動模式（燈號未亮時這類分頁仍會被當成可直接填入）。
 #[cfg(windows)]
 fn foreground_agent(session: &Session) -> Option<&'static str> {
     let shell = session.shell_pid?;
