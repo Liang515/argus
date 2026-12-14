@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Old
 
 ## [Unreleased]
 
+## [0.1.50] - 2026-12-14
+
 ### Changed
 
 - **No self-review from the original tab**: replies now record which Argus tab wrote them, and "Send for review" leaves that tab out. Tabs, new-tab options and "This tab" running the same AI as the reply stay available but show a small "same AI" tag. Replies saved by earlier versions have no tab id, so every tab is still listed for them.
