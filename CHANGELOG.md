@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Old
 
 ## [Unreleased]
 
+## [0.1.51] - 2026-12-15
+
 ### Fixed
 
 - **"Clear chat" after a handoff phrased as a request**: messages such as "update HANDOFF", "幫我寫交接" or "請交接" now count as a handoff, so **Clear chat** appears once the agent has written `HANDOFF.md`. Before, only messages starting with "handoff", "交接" or `/handoff` did.
