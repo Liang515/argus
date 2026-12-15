@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Old
 
 ## [Unreleased]
 
+### Fixed
+
+- **Handoff requests with repeated or reordered lead-in words**: messages such as "更新更新 handoff" or "請幫我更新一下 handoff" now count as a handoff, so **Clear chat** appears afterwards.
+
 ## [0.1.51] - 2026-12-15
 
 ### Fixed

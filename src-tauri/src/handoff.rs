@@ -61,69 +61,55 @@ When it is written, stop without starting other work. \
 Once you finish, Argus shows a \"Clear chat\" (清除對話) button in the tab bar that starts a new conversation told to read HANDOFF.md first; \
 if you tell the user how to start a new conversation, point them to that button.";
 
-fn is_word_char(c: char) -> bool {
-    c.is_ascii_alphanumeric() || c == '_'
-}
-
-/// 去掉開頭的 `word`，且後面不能緊接英數字（等同 regex 的 `\b`，只看 ASCII）。
+/// 去掉開頭的 `word`；英文詞後面不能緊接英數字（等同 regex 的 `\b`，只看 ASCII）。
 fn strip_word<'a>(text: &'a str, word: &str) -> Option<&'a str> {
     let rest = text.strip_prefix(word)?;
-    (!rest.starts_with(is_word_char)).then_some(rest)
+    let cut_off =
+        word.is_ascii() && rest.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_');
+    (!cut_off).then_some(rest)
 }
 
-fn starts_with_trigger(text: &str) -> bool {
-    text.starts_with("交接")
-        || ["/handoff", "handoff", "hand off"]
-            .iter()
-            .any(|word| strip_word(text, word).is_some())
-}
+const TRIGGER: &[&str] = &["/handoff", "handoff", "hand off", "交接"];
 
-/// 去掉開頭的短應答詞（「好」「ok」…）和後面的空白、標點。
-fn strip_ack(text: &str) -> Option<&str> {
-    let rest = strip_word(text, "okay")
-        .or_else(|| strip_word(text, "ok"))
-        .or_else(|| text.strip_prefix("沒問題"))
-        .or_else(|| text.strip_prefix("可以"))
-        .or_else(|| text.strip_prefix("好的"))
-        .or_else(|| {
-            ["好", "嗯", "那", "行"]
-                .iter()
-                .find_map(|w| text.strip_prefix(w))
-        })?;
-    Some(rest.trim_start_matches(|c: char| c.is_whitespace() || ",，、。.!！~～".contains(c)))
-}
-
-/// 去掉開頭第一個符合的詞（英文詞後面不能緊接英數字）和後面的空白；都不符合就回傳 None。
-fn strip_any<'a>(text: &'a str, words: &[&str]) -> Option<&'a str> {
-    words.iter().find_map(|word| {
-        let rest = if word.is_ascii() {
-            strip_word(text, word)
-        } else {
-            text.strip_prefix(word)
-        }?;
-        Some(rest.trim_start())
-    })
-}
-
-/// 交接前面的客氣話與動詞（「幫我更新 HANDOFF」「請交接」「update the handoff」），長的寫在前面。
-const POLITE: &[&str] = &["幫我", "幫忙", "麻煩你", "麻煩", "請", "來", "please"];
-const VERB: &[&str] = &["更新", "寫", "做", "整理", "update", "write"];
-const VERB_TAIL: &[&str] = &["一下", "一份", "個", "the"];
-
-fn starts_with_request(text: &str) -> bool {
-    let text = strip_any(text, POLITE).unwrap_or(text);
-    let text = match strip_any(text, VERB) {
-        Some(rest) => strip_any(rest, VERB_TAIL).unwrap_or(rest),
-        None => text,
-    };
-    starts_with_trigger(text)
-}
+/// 交接前面可以有的贅詞，和前端的 `FILLER` 同一份清單；開頭相同的詞，長的寫在前面。
+const FILLER: &[&str] = &[
+    "ok",
+    "okay",
+    "please",
+    "update",
+    "write",
+    "the",
+    "好的",
+    "好",
+    "嗯",
+    "那",
+    "可以",
+    "沒問題",
+    "行",
+    "幫我",
+    "幫忙",
+    "麻煩你",
+    "麻煩",
+    "請",
+    "來",
+    "更新",
+    "寫",
+    "做",
+    "整理",
+    "一下",
+    "一份",
+    "個",
+];
 
 /// 和前端 `src/lib/handoff.ts` 的 `isHandoffPrompt` 同一套判斷（共用案例在 `handoffPrompts.json`）：
-/// `/handoff`、「交接」或「handoff」開頭，前面可以先有一句短應答詞，以及客氣話和動詞。
+/// 去掉開頭的贅詞後，以 `/handoff`、「交接」或「handoff」開頭。
 pub fn is_handoff_prompt(text: &str) -> bool {
-    let text = text.trim_start().to_lowercase();
-    starts_with_request(&text) || strip_ack(&text).is_some_and(starts_with_request)
+    let text = text.to_lowercase();
+    let mut rest = text.trim_start();
+    while let Some(next) = FILLER.iter().find_map(|word| strip_word(rest, word)) {
+        rest = next.trim_start_matches(|c: char| c.is_whitespace() || ",，、。.!！~～".contains(c));
+    }
+    TRIGGER.iter().any(|word| strip_word(rest, word).is_some())
 }
 
 /// `argus --handoff-prompt`：UserPromptSubmit hook。從 stdin 讀 Claude 給的 JSON，是交接指令才印說明；

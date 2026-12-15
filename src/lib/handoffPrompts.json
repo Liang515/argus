@@ -33,7 +33,9 @@
     "update handoff",
     "Update the HANDOFF",
     "please hand off",
-    "write the handoff"
+    "write the handoff",
+    "更新更新 handoff",
+    "請幫我更新一下 handoff"
   ],
   "noMatch": [
     "/handoffs",

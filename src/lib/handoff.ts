@@ -7,19 +7,19 @@ import type { ClaudeStatus } from "./status";
  */
 export type HandoffPhase = "writing" | "confirm";
 
-/** 交接指令前面可以先回一句的短應答詞，例如「ok 交接」「好，交接」。 */
-const ACK = String.raw`(?:ok(?:ay)?\b|好的?|嗯|那|可以|沒問題|行)[\s,，、。.!！~～]*`;
-/** 交接前面可以先有客氣話與動詞，例如「幫我更新 HANDOFF」「請交接」「update the handoff」。 */
-const POLITE = String.raw`(?:幫我|幫忙|麻煩你|麻煩|請|來|please\b)\s*`;
-const VERB = String.raw`(?:(?:更新|寫|做|整理|update\b|write\b)\s*(?:一下|個|一份|the\b)?\s*)`;
+/**
+ * 交接前面可以有的贅詞（應答、客氣話、動詞），幾個、什麼順序都行：「好，請幫我更新一下 HANDOFF」。
+ * 只求涵蓋常見說法，不必為少見的講法一直加詞：漏認時打 `/handoff` 就好。
+ */
+const FILLER = String.raw`(?:(?:ok|okay|please|update|write|the)\b|好的|好|嗯|那|可以|沒問題|行|幫我|幫忙|麻煩你|麻煩|請|來|更新|寫|做|整理|一下|一份|個)[\s,，、。.!！~～]*`;
 const HANDOFF_PROMPT = new RegExp(
-  String.raw`^\s*(?:${ACK})?(?:${POLITE})?(?:${VERB})?(?:\/handoff\b|交接|hand ?off\b)`,
+  String.raw`^\s*(?:${FILLER})*(?:\/handoff\b|交接|hand ?off\b)`,
   "i",
 );
 
 /**
  * 送出的訊息是不是交接指令：`/handoff`、「交接…」或「handoff…」開頭，
- * 前面可以先有一句短應答詞，以及「幫我／請」等客氣話和「更新／寫」等動詞（「更新 HANDOFF」）。
+ * 前面可以先有 FILLER 裡的贅詞（「ok 交接」「更新 HANDOFF」）。
  * 誤判（例如問「交接規則怎麼加」）只會多一個「清除對話」選項，不按就沒事。
  */
 export function isHandoffPrompt(text: string): boolean {
