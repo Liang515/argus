@@ -57,7 +57,9 @@ If the user is asking you to hand off (not just asking about handoffs), follow a
 Where those don't say otherwise: write the handoff to HANDOFF.md in the project root (create it if missing), not to CLAUDE.md or a file with another name. \
 Write it in the user's language as a snapshot, not a log: rewrite the whole file with next steps first, then the current status and how it was verified, then the key files changed. \
 Keep it under 60 lines / 6 KB: drop finished, verified items (git history has them) and move anything still worth keeping to HANDOFF.archive.md. \
-When it is written, stop without starting other work.";
+When it is written, stop without starting other work. \
+Once you finish, Argus shows a \"Clear chat\" (清除對話) button in the tab bar that starts a new conversation told to read HANDOFF.md first; \
+if you tell the user how to start a new conversation, point them to that button.";
 
 fn is_word_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_'
@@ -91,11 +93,37 @@ fn strip_ack(text: &str) -> Option<&str> {
     Some(rest.trim_start_matches(|c: char| c.is_whitespace() || ",，、。.!！~～".contains(c)))
 }
 
+/// 去掉開頭第一個符合的詞（英文詞後面不能緊接英數字）和後面的空白；都不符合就回傳 None。
+fn strip_any<'a>(text: &'a str, words: &[&str]) -> Option<&'a str> {
+    words.iter().find_map(|word| {
+        let rest = if word.is_ascii() {
+            strip_word(text, word)
+        } else {
+            text.strip_prefix(word)
+        }?;
+        Some(rest.trim_start())
+    })
+}
+
+/// 交接前面的客氣話與動詞（「幫我更新 HANDOFF」「請交接」「update the handoff」），長的寫在前面。
+const POLITE: &[&str] = &["幫我", "幫忙", "麻煩你", "麻煩", "請", "來", "please"];
+const VERB: &[&str] = &["更新", "寫", "做", "整理", "update", "write"];
+const VERB_TAIL: &[&str] = &["一下", "一份", "個", "the"];
+
+fn starts_with_request(text: &str) -> bool {
+    let text = strip_any(text, POLITE).unwrap_or(text);
+    let text = match strip_any(text, VERB) {
+        Some(rest) => strip_any(rest, VERB_TAIL).unwrap_or(rest),
+        None => text,
+    };
+    starts_with_trigger(text)
+}
+
 /// 和前端 `src/lib/handoff.ts` 的 `isHandoffPrompt` 同一套判斷（共用案例在 `handoffPrompts.json`）：
-/// `/handoff`、「交接」或「handoff」開頭，前面可以先有一句短應答詞。
+/// `/handoff`、「交接」或「handoff」開頭，前面可以先有一句短應答詞，以及客氣話和動詞。
 pub fn is_handoff_prompt(text: &str) -> bool {
     let text = text.trim_start().to_lowercase();
-    starts_with_trigger(&text) || strip_ack(&text).is_some_and(starts_with_trigger)
+    starts_with_request(&text) || strip_ack(&text).is_some_and(starts_with_request)
 }
 
 /// `argus --handoff-prompt`：UserPromptSubmit hook。從 stdin 讀 Claude 給的 JSON，是交接指令才印說明；
@@ -370,6 +398,8 @@ mod tests {
             .as_str()
             .unwrap();
         assert!(context.contains("HANDOFF.md") && context.contains("not to CLAUDE.md"));
+        // 回覆提到「清除對話」只能以這段說明為準：有它，分頁列才一定會出現那顆鍵
+        assert!(context.contains("清除對話"));
 
         // 一般訊息、壞掉的輸入都不印，Claude 照常處理
         assert_eq!(prompt_output(r#"{"prompt":"修 bug"}"#), None);

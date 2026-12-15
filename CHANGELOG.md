@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Old
 
 ## [Unreleased]
 
+### Fixed
+
+- **"Clear chat" after a handoff phrased as a request**: messages such as "update HANDOFF", "幫我寫交接" or "請交接" now count as a handoff, so **Clear chat** appears once the agent has written `HANDOFF.md`. Before, only messages starting with "handoff", "交接" or `/handoff` did.
+- **Replies no longer promise a button that is not there**: the note Argus adds to a handoff message now tells Claude that **Clear chat** will appear, so it only points to that button when Argus has recognised the handoff.
+
 ## [0.1.50] - 2026-12-14
 
 ### Changed

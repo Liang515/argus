@@ -24,13 +24,20 @@ describe("isHandoffPrompt", () => {
     expect(isHandoffPrompt("ok /handoff")).toBe(true);
     expect(isHandoffPrompt("okay, handoff")).toBe(true);
   });
+  it("前面有客氣話或「更新／寫」等動詞也算", () => {
+    expect(isHandoffPrompt("更新 HANDOFF")).toBe(true);
+    expect(isHandoffPrompt("幫我寫交接")).toBe(true);
+    expect(isHandoffPrompt("ok 幫我寫交接")).toBe(true);
+    expect(isHandoffPrompt("請交接")).toBe(true);
+    expect(isHandoffPrompt("Update the HANDOFF")).toBe(true);
+    expect(isHandoffPrompt("看一下 HANDOFF 的待辦")).toBe(false);
+    expect(isHandoffPrompt("update handoffs")).toBe(false);
+  });
   it("其他訊息不算", () => {
-    expect(isHandoffPrompt("幫我寫交接")).toBe(false);
     expect(isHandoffPrompt("/handoffs")).toBe(false);
     expect(isHandoffPrompt("handoffs are great")).toBe(false);
     expect(isHandoffPrompt("修 bug")).toBe(false);
     expect(isHandoffPrompt("好像交接沒寫完")).toBe(false);
-    expect(isHandoffPrompt("ok 幫我寫交接")).toBe(false);
     expect(isHandoffPrompt("okhandoff")).toBe(false);
   });
   it("與 Rust 端（handoff.rs）共用的案例一致", () => {

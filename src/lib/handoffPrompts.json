@@ -20,18 +20,35 @@
     "ok /handoff",
     "okay, handoff",
     "ok交接",
-    "　交接"
+    "　交接",
+    "幫我寫交接",
+    "ok 幫我寫交接",
+    "更新 HANDOFF",
+    "更新HANDOFF.md",
+    "幫我更新 HANDOFF.md",
+    "請交接",
+    "麻煩你交接一下",
+    "寫一下交接",
+    "好，更新 handoff",
+    "update handoff",
+    "Update the HANDOFF",
+    "please hand off",
+    "write the handoff"
   ],
   "noMatch": [
-    "幫我寫交接",
     "/handoffs",
     "handoffs are great",
     "修 bug",
     "好像交接沒寫完",
-    "ok 幫我寫交接",
     "okhandoff",
     "okayhandoff",
     "handover",
-    ""
+    "",
+    "看一下 HANDOFF 的待辦",
+    "幫我看 handoff",
+    "更新 README",
+    "update handoffs",
+    "updatehandoff",
+    "寫好了嗎交接"
   ]
 }
