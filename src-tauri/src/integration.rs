@@ -812,7 +812,10 @@ mod tests {
             &format!("echo '{{}}' | sh '{}' running", hook.display()),
         ]);
         cmd.env("ARGUS_TTY", &stale);
-        let mut child = pair.slave.spawn_command(cmd).unwrap();
+        let mut child = {
+            let _fork = crate::pasteboard::appkit_fork_lock();
+            pair.slave.spawn_command(cmd).unwrap()
+        };
         drop(pair.slave);
         let reader = pair.master.try_clone_reader().unwrap();
         // 等完整訊號（含結尾 \x07），不只等到 7777：讀取剛好在訊號中間切開時才不會誤判
@@ -1138,7 +1141,10 @@ mod tests {
             "-c",
             "printf 7777; sleep 0.3; printf 'more output after the marker'",
         ]);
-        let mut child = pair.slave.spawn_command(cmd).unwrap();
+        let mut child = {
+            let _fork = crate::pasteboard::appkit_fork_lock();
+            pair.slave.spawn_command(cmd).unwrap()
+        };
         drop(pair.slave);
         let reader = pair.master.try_clone_reader().unwrap();
         assert!(read_until(reader, b"7777", Duration::from_secs(5)).is_some());
