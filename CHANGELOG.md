@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Old
 
 ## [Unreleased]
 
+### Changed
+
+- **macOS notifications show the Argus icon**: Argus now sends them itself instead of through `osascript`, and clicking one brings Argus to the front. macOS asks for permission the first time; afterwards Argus has its own entry in System Settings → Notifications.
+
 ### Fixed
 
 - **Handoff requests with repeated or reordered lead-in words**: messages such as "更新更新 handoff" or "請幫我更新一下 handoff" now count as a handoff, so **Clear chat** appears afterwards.
