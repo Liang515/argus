@@ -446,6 +446,14 @@ export default function App() {
     return () => void unlisten.then((f) => f());
   }, [saveRecaps]);
 
+  // 點了系統通知：切到發通知的分頁（已關掉就只切回視窗）
+  useEffect(() => {
+    const unlisten = listen<string>("notification-clicked", ({ payload }) => {
+      if (latest.current.tabs.some((tab) => tab.id === payload)) setActiveId(payload);
+    });
+    return () => void unlisten.then((f) => f());
+  }, []);
+
   // 檢查新版：啟動時一次，之後每 6 小時。只看正式發佈的版本（草稿不會推送）
   useEffect(() => {
     const run = () => void findUpdate().then((found) => found && setUpdate(found));
@@ -1000,7 +1008,9 @@ export default function App() {
         tab: labels[tab.id] ?? tab.path,
         agent: AGENTS[agent].label,
       });
-      void invoke("send_system_notification", { title: "Argus", body }).catch(() => {});
+      void invoke("send_system_notification", { title: "Argus", body, tabId: tab.id }).catch(
+        () => {},
+      );
     }
     prevStatuses.current = { ...statuses };
   }, [tabs, statuses, runningAgents, labels, windowFocused]);

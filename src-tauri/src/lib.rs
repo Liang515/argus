@@ -239,6 +239,8 @@ pub fn run() {
         .setup(move |_app| {
             #[cfg(windows)]
             hook::serve(_app.handle().clone(), pipe);
+            #[cfg(target_os = "macos")]
+            notify_os::listen_for_clicks(_app.handle().clone());
             Ok(())
         })
         .on_menu_event(|app, event| {

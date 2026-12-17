@@ -8,7 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Old
 
 ### Changed
 
-- **macOS notifications show the Argus icon**: Argus now sends them itself instead of through `osascript`, and clicking one brings Argus to the front. macOS asks for permission the first time; afterwards Argus has its own entry in System Settings → Notifications.
+- **macOS notifications show the Argus icon**: Argus now sends them itself instead of through `osascript`, and clicking one brings Argus to the front and switches to the tab that sent it. macOS asks for permission the first time; afterwards Argus has its own entry in System Settings → Notifications.
 
 ### Fixed
 
