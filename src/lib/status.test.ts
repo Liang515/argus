@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { t } from "./i18n";
 import {
   backgroundSessionId,
+  claudeStatusAfterKey,
   isCodexPromptAnswer,
   isPromptAnswer,
   looksLikeAgyPermissionPrompt,
@@ -86,6 +87,21 @@ describe("isPromptAnswer", () => {
     expect(isPromptAnswer("\x1b[A")).toBe(false);
     expect(isPromptAnswer("\t")).toBe(false);
     expect(isPromptAnswer("a")).toBe(false);
+  });
+});
+
+describe("claudeStatusAfterKey", () => {
+  it("回答確認後馬上回到執行中，不必等指令跑完", () => {
+    expect(claudeStatusAfterKey("\r")).toBe("running");
+    expect(claudeStatusAfterKey("1")).toBe("running");
+  });
+  it("Esc 中斷這一輪，回到待命", () => {
+    expect(claudeStatusAfterKey("\x1b")).toBe("idle");
+  });
+  it("移動選項或打字還沒回答，維持紅燈", () => {
+    expect(claudeStatusAfterKey("\x1b[B")).toBeNull();
+    expect(claudeStatusAfterKey("\t")).toBeNull();
+    expect(claudeStatusAfterKey("a")).toBeNull();
   });
 });
 

@@ -27,6 +27,7 @@ import { openPath } from "./project";
 import {
   backgroundSessionId,
   type ClaudeStatus,
+  claudeStatusAfterKey,
   DECK_OSC,
   isCodexPromptAnswer,
   isPromptAnswer,
@@ -230,6 +231,9 @@ export class TerminalSession {
           if (isCodexPromptAnswer(data)) this.setStatus("off", "codex");
         } else if (!this.hooksSeen) {
           this.setStatus("off");
+        } else if (this.agent === "claude") {
+          const next = claudeStatusAfterKey(data);
+          if (next) this.setStatus(next);
         }
       }
       // 回答了 agy 的確認就回到執行中，不必等指令跑完的 hook

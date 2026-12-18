@@ -102,6 +102,16 @@ export function isCodexPromptAnswer(data: string): boolean {
   return isPromptAnswer(data) || /^[yn]$/i.test(data);
 }
 
+/**
+ * Claude 亮紅燈時使用者按了鍵，燈號該變成什麼；null 代表還沒回答，維持紅燈。
+ * Claude 沒有「已回答確認」的 hook，下一個事件要等指令跑完（PostToolUse）才來，
+ * 指令跑很久時紅燈會一直亮著。Esc 會中斷這一輪，也不會再有 hook，所以回到待命。
+ */
+export function claudeStatusAfterKey(data: string): ClaudeStatus | null {
+  if (!isPromptAnswer(data)) return null;
+  return data === "\x1b" ? "idle" : "running";
+}
+
 const STATUS_TEXT: Record<Exclude<ClaudeStatus, "off">, MessageKey> = {
   idle: "status.idle",
   running: "status.running",
