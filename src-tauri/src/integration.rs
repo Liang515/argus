@@ -376,6 +376,8 @@ pub fn hooks_settings(hook_script: &Path, argus_bin: Option<&Path>) -> serde_jso
             "PreToolUse": hook("running"),
             "PostToolUse": hook("running"),
             "PostToolUseFailure": hook("running"),
+            // 要求核准的當下就亮紅燈；Notification 要等約 6 秒、打字還會再延後
+            "PermissionRequest": hook("needs-input"),
             "Notification": hook("notify"),
             "Stop": hook("done"),
             "SessionEnd": hook("off"),
@@ -414,6 +416,8 @@ pub fn exec_hooks_settings(argus_exe: &Path) -> serde_json::Value {
             "PreToolUse": hook("running"),
             "PostToolUse": hook("running"),
             "PostToolUseFailure": hook("running"),
+            // 要求核准的當下就亮紅燈；Notification 要等約 6 秒、打字還會再延後
+            "PermissionRequest": hook("needs-input"),
             "Notification": hook("notify"),
             "Stop": hook("done"),
             "SessionEnd": hook("off"),
@@ -517,7 +521,7 @@ mod portable_tests {
         let hook = &settings["hooks"]["Notification"][0]["hooks"][0];
         assert_eq!(hook["command"], r"C:\Program Files\Argus\argus.exe");
         assert_eq!(hook["args"], json!(["--hook", "notify"]));
-        assert_eq!(settings["hooks"].as_object().unwrap().len(), 8);
+        assert_eq!(settings["hooks"].as_object().unwrap().len(), 9);
         let clear = &settings["hooks"]["SessionStart"][1];
         assert_eq!(clear["matcher"], "clear");
         assert_eq!(clear["hooks"][0]["args"], json!(["--handoff-context"]));
@@ -669,6 +673,14 @@ mod tests {
             .as_str()
             .unwrap();
         assert_eq!(cmd, r"sh '/x/it'\''s/hook.sh' done");
+        // Notification 約 6 秒後才送，紅燈要靠 PermissionRequest 馬上亮（兩個平台都要）
+        let ask = &settings["hooks"]["PermissionRequest"][0]["hooks"][0]["command"];
+        assert_eq!(ask, r"sh '/x/it'\''s/hook.sh' needs-input");
+        let exec = exec_hooks_settings(Path::new(r"C:\x\argus.exe"));
+        assert_eq!(
+            exec["hooks"]["PermissionRequest"][0]["hooks"][0]["args"],
+            json!(["--hook", "needs-input"])
+        );
         // 沒有 Argus 執行檔就不加交接相關的 hook
         assert_eq!(hooks["SessionStart"].as_array().unwrap().len(), 1);
         assert_eq!(hooks["UserPromptSubmit"].as_array().unwrap().len(), 1);

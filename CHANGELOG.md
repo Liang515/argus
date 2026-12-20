@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Old
 
 ### Fixed
 
+- **Red light comes on late**: the tab now turns red as soon as Claude asks for permission. Before, it stayed yellow for about six seconds, longer if you were typing.
 - **Red light stays on after you answer Claude's prompt**: the tab now goes back to "running" as soon as you answer (or to idle when you press Esc). Before, it stayed red until the approved command finished, which could take minutes.
 
 ## [0.1.52] - 2026-12-17
