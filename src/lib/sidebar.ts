@@ -1,5 +1,7 @@
 /** 視窗比這窄時，側欄自動藏起來，把空間留給終端機。 */
 export const NARROW_WIDTH = 900;
+/** 視窗比這窄時，頂列按鈕再收一級（只留圖示），把空間留給分頁。 */
+export const TIGHT_WIDTH = 600;
 
 /** 側欄最窄寬度（容納頂部按鈕與四個分頁籤）。 */
 export const SIDEBAR_MIN_WIDTH = 260;

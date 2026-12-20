@@ -93,6 +93,8 @@ interface Props {
   sidebarHidden: boolean;
   /** 視窗窄，agent 按鈕收成圖示 */
   compact: boolean;
+  /** 視窗更窄：「新對話」「更新」也只留圖示，並藏起快捷鍵按鈕（⌘/ 仍可用） */
+  tight: boolean;
   onShowSidebar: () => void;
 }
 
@@ -125,6 +127,7 @@ export function TabBar({
   onUpdate,
   sidebarHidden,
   compact,
+  tight,
   onShowSidebar,
 }: Props) {
   const activeStatus = activeId ? (statuses[activeId] ?? "off") : "off";
@@ -329,11 +332,15 @@ export function TabBar({
           type="button"
           onClick={onUpdate}
           disabled={updating}
+          aria-label={
+            updating ? t("update.installing") : t("update.button", { version: updateVersion })
+          }
           title={t("update.buttonTitle", { version: updateVersion })}
           className="flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[12px] text-deck-accent hover:bg-deck-hover disabled:opacity-60"
         >
           <ArrowUpCircle size={13} />
-          {updating ? t("update.installing") : t("update.button", { version: updateVersion })}
+          {!tight &&
+            (updating ? t("update.installing") : t("update.button", { version: updateVersion }))}
         </button>
       )}
       {activeId && (
@@ -351,17 +358,20 @@ export function TabBar({
           onHandoffClear={onHandoffClear}
           onHandoffCancel={onHandoffCancel}
           compact={compact}
+          tight={tight}
         />
       )}
-      <button
-        type="button"
-        aria-label={t("tab.shortcuts")}
-        title={t("tab.shortcutsTitle")}
-        onClick={onHelp}
-        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-deck-muted hover:bg-deck-hover hover:text-deck-text"
-      >
-        <Keyboard size={15} />
-      </button>
+      {!tight && (
+        <button
+          type="button"
+          aria-label={t("tab.shortcuts")}
+          title={t("tab.shortcutsTitle")}
+          onClick={onHelp}
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-deck-muted hover:bg-deck-hover hover:text-deck-text"
+        >
+          <Keyboard size={15} />
+        </button>
+      )}
       {sidebarHidden && activeId && (
         <button
           type="button"

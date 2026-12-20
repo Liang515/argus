@@ -39,6 +39,8 @@ interface Props {
   onHandoffCancel: () => void;
   /** 視窗窄：「切換對話」「接續」只留圖示 */
   compact: boolean;
+  /** 視窗更窄：「新對話」和交接的「取消」也只留圖示 */
+  tight: boolean;
 }
 
 const MenuActions = createContext<{
@@ -88,6 +90,7 @@ function AgentButtonsInner({
   onHandoffClear,
   onHandoffCancel,
   compact,
+  tight,
 }: Props) {
   const mode = buttonMode(status, running);
   const inSession = AGENTS[running].inSession;
@@ -117,10 +120,11 @@ function AgentButtonsInner({
           type="button"
           onClick={onHandoffCancel}
           className={`${BUTTON} text-deck-muted hover:text-deck-text`}
-          title={t("agent.handoffCancelTitle")}
+          aria-label={t("agent.handoffCancel")}
+          title={withName(tight && t("agent.handoffCancel"), t("agent.handoffCancelTitle"))}
         >
           <X size={13} />
-          {t("agent.handoffCancel")}
+          {!tight && t("agent.handoffCancel")}
         </button>
       </div>
     );
@@ -133,10 +137,14 @@ function AgentButtonsInner({
           type="button"
           onClick={() => onAction("new")}
           className={`${BUTTON} text-deck-text`}
-          title={t("agent.newChatTitle", { cmd: inSession.newChat })}
+          aria-label={t("agent.newChat")}
+          title={withName(
+            tight && t("agent.newChat"),
+            t("agent.newChatTitle", { cmd: inSession.newChat }),
+          )}
         >
           <SquarePen size={13} className="text-deck-accent" />
-          {t("agent.newChat")}
+          {!tight && t("agent.newChat")}
         </button>
         <button
           type="button"
