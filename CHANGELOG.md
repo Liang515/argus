@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Old
 
 ## [Unreleased]
 
+## [0.1.53] - 2026-12-20
+
 ### Changed
 
 - **The window can be made narrower**: the minimum width is now 480 instead of 720. Below 600 the top bar keeps only icons for **New chat** and updates, and hides the shortcuts button (`⌘/` still works), so the tabs stay readable.
