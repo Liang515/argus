@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Old
 
 ## [Unreleased]
 
+## [0.1.55] - 2026-12-21
+
 ### Fixed
 
 - **Older projects missing from search**: typing in **Recent work** (`⌘J`) now searches every saved project (up to 50), not just the 30 shown. `⌘K` finds those projects too, and remembers the last 100 projects you opened instead of 30.
