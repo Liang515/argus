@@ -5,6 +5,7 @@ import { rank } from "../lib/fuzzy";
 import { keys, t } from "../lib/i18n";
 import { type ClaudeStatus, statusLabel } from "../lib/status";
 import { shortPath, type Tab, tabName } from "../lib/tabs";
+import { StatusDot } from "./TabBar";
 
 type Item =
   | { kind: "tab"; tab: Tab; index: number }
@@ -22,8 +23,9 @@ export interface PaletteAction {
 
 interface Props {
   tabs: Tab[];
+  activeId: string | null;
   labels: Record<string, string>;
-  /** 設定時只列這些動作（例如 ⌘⇧T 的選單），不列專案 */
+  /** 設定時只列這些動作（例如 ⌘⇧T、⌘⇧A 的選單），不列專案 */
   only?: { placeholder: string; actions: PaletteAction[] };
   recent: string[];
   actions: PaletteAction[];
@@ -49,6 +51,7 @@ const looksLikePath = (q: string) =>
 
 export function CommandPalette({
   tabs,
+  activeId,
   labels,
   only,
   recent,
@@ -165,6 +168,7 @@ export function CommandPalette({
             >
               <ItemRow
                 item={item}
+                activeId={activeId}
                 label={item.kind === "tab" ? (labels[item.tab.id] ?? tabName(item.tab.path)) : ""}
                 statuses={statuses}
                 runningAgents={runningAgents}
@@ -194,12 +198,14 @@ function itemKey(item: Item) {
 
 function ItemRow({
   item,
+  activeId,
   label,
   statuses,
   runningAgents,
   branches,
 }: {
   item: Item;
+  activeId: string | null;
   label: string;
   statuses: Record<string, ClaudeStatus>;
   runningAgents: Record<string, AgentId>;
@@ -246,6 +252,14 @@ function ItemRow({
     <>
       <span className="w-4 shrink-0 text-center text-[11px]">
         {item.index < 9 ? item.index + 1 : ""}
+      </span>
+      {/* 沒有 agent 時留空位，專案名稱才會對齊 */}
+      <span className="flex w-2 shrink-0 justify-center">
+        <StatusDot
+          status={status}
+          agent={runningAgents[item.tab.id] ?? "claude"}
+          active={item.tab.id === activeId}
+        />
       </span>
       <span className="font-medium text-deck-text">{label}</span>
       {branch && (

@@ -180,6 +180,8 @@ function TerminalHost({ session, active }: { session: TerminalSession; active: b
   );
 }
 
+type PaletteKind = "all" | "duplicate" | "agents";
+
 export default function App() {
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -237,8 +239,8 @@ export default function App() {
   const [fullscreen, setFullscreen] = useState(false);
   const [windowFocused, setWindowFocused] = useState(() => document.hasFocus());
   const [recent, setRecent] = useState<string[]>([]);
-  // all：一般切換器；duplicate：⌘⇧T 選擇怎麼在同專案再開分頁
-  const [palette, setPalette] = useState<"all" | "duplicate" | null>(null);
+  // all：一般切換器；duplicate：⌘⇧T 選擇怎麼在同專案再開分頁；agents：⌘⇧A 選 agent
+  const [palette, setPalette] = useState<PaletteKind | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const [recapOpen, setRecapOpen] = useState(false);
   const [recaps, setRecaps] = useState<ProjectRecap[]>([]);
@@ -910,8 +912,8 @@ export default function App() {
   }, [refocusTerminal]);
 
   /** 面板一次只開一個：開新的就關掉其他的。 */
-  const showOverlay = useCallback((kind: "all" | "duplicate" | "recap" | "help") => {
-    setPalette(kind === "all" || kind === "duplicate" ? kind : null);
+  const showOverlay = useCallback((kind: PaletteKind | "recap" | "help") => {
+    setPalette(kind === "recap" || kind === "help" ? null : kind);
     setRecapOpen(kind === "recap");
     setHelpOpen(kind === "help");
   }, []);
@@ -936,6 +938,12 @@ export default function App() {
         else showOverlay("recap");
       } else if (action.type === "duplicate") {
         if (active) showOverlay("duplicate");
+      } else if (action.type === "agents") {
+        if (openPalette === "agents") closePalette();
+        else if (active) {
+          onAgentMenuOpen();
+          showOverlay("agents");
+        }
       } else if (action.type === "help") {
         if (openHelp) closeHelp();
         else showOverlay("help");
@@ -956,7 +964,16 @@ export default function App() {
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [addTab, closeTab, closePalette, closeRecap, closeHelp, showOverlay, flipSidebar]);
+  }, [
+    addTab,
+    closeTab,
+    closePalette,
+    closeRecap,
+    closeHelp,
+    showOverlay,
+    flipSidebar,
+    onAgentMenuOpen,
+  ]);
 
   const activeTab = tabs.find((t) => t.id === activeId);
   const labels = useMemo(() => tabLabels(tabs), [tabs]);
@@ -1106,6 +1123,33 @@ export default function App() {
     ],
     [duplicateTab],
   );
+
+  /** ⌘⇧A：和右上角 agent 選單同一批，預設的排最前面（直接按 Enter 就是它），沒裝的排最後。 */
+  const agentActions = useMemo<PaletteAction[]>(() => {
+    const ready = AGENT_IDS.filter((id) => installed.includes(id));
+    ready.sort((a, b) => Number(b === activePreferred) - Number(a === activePreferred));
+    return [
+      ...ready.map((id) => ({
+        id: `pick-${id}`,
+        label: AGENTS[id].label,
+        hint: AGENTS[id].start,
+        run: () => void agentAction("new", id),
+      })),
+      ...customAgents.map((agent) => ({
+        id: `pick-custom-${agent.name}`,
+        label: agent.name,
+        hint: t("custom.heading"),
+        run: () => void customAction(agent),
+      })),
+      // 只在新分頁打好安裝指令，不會自動執行
+      ...AGENT_IDS.filter((id) => !installed.includes(id)).map((id) => ({
+        id: `pick-install-${id}`,
+        label: t("agent.installHeading", { agent: AGENTS[id].label }),
+        hint: t("agent.notInstalled"),
+        run: () => installAgent(id),
+      })),
+    ];
+  }, [installed, activePreferred, customAgents, agentAction, customAction, installAgent]);
 
   const paletteActions = useMemo<PaletteAction[]>(() => {
     const list: PaletteAction[] = [
@@ -1369,12 +1413,16 @@ export default function App() {
       </div>
       {palette && (
         <CommandPalette
+          key={palette}
           tabs={tabs}
+          activeId={activeId}
           labels={labels}
           only={
             palette === "duplicate"
               ? { placeholder: t("app.dupPlaceholder"), actions: duplicateActions }
-              : undefined
+              : palette === "agents"
+                ? { placeholder: t("app.agentPlaceholder"), actions: agentActions }
+                : undefined
           }
           recent={recent}
           actions={paletteActions}

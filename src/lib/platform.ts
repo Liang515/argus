@@ -26,6 +26,7 @@ const WINDOWS_KEYS: [string, string][] = [
   ["⌘⇧←  ⌘⇧→", "Ctrl+Shift+PgUp / PgDn"],
   ["⌘⇧[  ⌘⇧]", "Ctrl+Shift+Tab  Ctrl+Tab"],
   ["⌘⇧T", "Ctrl+Shift+D"],
+  ["⌘⇧A", "Ctrl+Shift+A"],
   ["⌘⌥＋", "Ctrl+Alt+"],
   ["⌘⌥-", "Ctrl+Alt+"],
   ["⌘＋", "Ctrl+"],

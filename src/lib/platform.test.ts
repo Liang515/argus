@@ -18,6 +18,7 @@ describe("platformText", () => {
   it("Windows 換成 Ctrl 系列按鍵與檔案總管", () => {
     const win = (s: string, lang: "zh-TW" | "en" = "zh-TW") => platformText(s, lang, "windows");
     expect(win("⌘⇧T")).toBe("Ctrl+Shift+D");
+    expect(win("⌘⇧A")).toBe("Ctrl+Shift+A");
     expect(win("⌘T")).toBe("Ctrl+Shift+T");
     expect(win("開啟專案資料夾 (⌘T)")).toBe("開啟專案資料夾 (Ctrl+Shift+T)");
     expect(win("⌘⌥＋點擊路徑")).toBe("Ctrl+Alt+點擊路徑");

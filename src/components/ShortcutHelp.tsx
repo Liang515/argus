@@ -34,6 +34,7 @@ const RAW_GROUPS: { title: string; items: [string, string][] }[] = [
     title: t("help.panels"),
     items: [
       [lang === "en" ? "⌘K or ⌘P" : "⌘K 或 ⌘P", t("help.panels.palette")],
+      ["⌘⇧A", t("help.panels.agents")],
       ["⌘J", t("help.panels.recap")],
       ["⌘B", t("help.panels.sidebar")],
       ["⌘/", t("help.panels.help")],

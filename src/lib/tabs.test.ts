@@ -75,6 +75,16 @@ describe("shortcutAction", () => {
     });
   });
 
+  it("Cmd+Shift+A 選 agent；Cmd+A 仍是全選，不攔", () => {
+    expect(shortcutAction(key("A", { shiftKey: true, code: "KeyA" }))).toEqual({ type: "agents" });
+    expect(shortcutAction(key("a", { code: "KeyA" }))).toBeNull();
+    const win = { metaKey: false, ctrlKey: true, code: "KeyA" };
+    expect(shortcutAction(key("A", { ...win, shiftKey: true }), "windows")).toEqual({
+      type: "agents",
+    });
+    expect(shortcutAction(key("a", win), "windows")).toBeNull();
+  });
+
   it("Cmd+Shift+← → 移動分頁", () => {
     expect(shortcutAction(key("ArrowLeft", { shiftKey: true, code: "ArrowLeft" }))).toEqual({
       type: "move",

@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Old
 
 ## [Unreleased]
 
+### Added
+
+- **Pick an agent from the keyboard**: `⌘⇧A` (Windows: `Ctrl+Shift+A`) opens the same agents as the top-right menu in a list you can search and move through with the arrow keys. The tab's default agent comes first.
+- **Status lights in the ⌘K list**: open projects show the same light as their tab.
+
+### Changed
+
+- **Top-right buttons**: **Switch chat** is now an icon only (its name is in the tooltip), and the agent menu arrow is larger and easier to click.
+
 ## [0.1.53] - 2026-12-20
 
 ### Changed

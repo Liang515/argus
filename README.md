@@ -17,7 +17,7 @@ A terminal workspace for coding agents on macOS (and, in preview, Windows). Keep
 - **Open the project in your editor or Finder**: VS Code, Cursor, Windsurf, Antigravity or Zed. Only the editors you have installed are listed, and Argus remembers the one you pick.
 - **⌘-click file paths in the terminal**: code and text files open in your editor at the right line (`src/App.tsx:313`), HTML files without a line number open in your browser for preview, and other files open in their default app. ⌘⌥-click reveals the file in Finder. Apps, scripts and installers are never run from a click.
 - **macOS editing keys in the terminal**: ⌘← / ⌘→ for line start/end, ⌥← / ⌥→ by word, ⌘⌫ to delete to line start, ⇧↩ for a newline in Claude Code.
-- **Keyboard first**: ⌘K project and action switcher, ⌘J recent work, ⌘1–9 to jump to a tab, ⌘+ / ⌘− / ⌘0 to zoom the terminal text, ⌘/ for all shortcuts.
+- **Keyboard first**: ⌘K project and action switcher (with each tab's status light), ⌘⇧A to pick an agent, ⌘J recent work, ⌘1–9 to jump to a tab, ⌘+ / ⌘− / ⌘0 to zoom the terminal text, ⌘/ for all shortcuts.
 - **Color themes**: Argus, Clear Dark, or match your macOS Terminal profile (⌘K, search "theme").
 - **Updates itself**: a small "Update" button appears when a new release is out; one click downloads, installs and restarts.
 - **Easy agent setup**: agents that aren't installed show their official install command, ready to run in a new tab.

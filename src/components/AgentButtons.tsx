@@ -37,7 +37,7 @@ interface Props {
   handoff?: HandoffPhase;
   onHandoffClear: () => void;
   onHandoffCancel: () => void;
-  /** 視窗窄：「切換對話」「接續」只留圖示 */
+  /** 視窗窄：「接續」只留圖示（「切換對話」少用，一律只有圖示） */
   compact: boolean;
   /** 視窗更窄：「新對話」和交接的「取消」也只留圖示 */
   tight: boolean;
@@ -152,12 +152,11 @@ function AgentButtonsInner({
           className={`${BUTTON} text-deck-muted hover:text-deck-text`}
           aria-label={t("agent.switch")}
           title={withName(
-            compact && t("agent.switch"),
+            t("agent.switch"),
             t("agent.switchTitle", { agent: AGENTS[running].label, cmd: inSession.switchChat }),
           )}
         >
           <History size={13} />
-          {!compact && t("agent.switch")}
         </button>
         <NewTabMenu installed={installed} onPick={(agent) => onAction("new", agent)} />
       </div>
@@ -306,7 +305,7 @@ function AgentMenu({
         aria-label={triggerTitle}
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className={`${BUTTON} ${triggerClass} ${triggerLabel ? "text-deck-text" : "px-1 text-deck-muted hover:text-deck-text"}`}
+        className={`${BUTTON} ${triggerClass} ${triggerLabel ? "text-deck-text" : "text-deck-muted hover:text-deck-text"}`}
         title={triggerTitle}
       >
         {triggerLabel && (
@@ -315,7 +314,7 @@ function AgentMenu({
             {triggerLabel}
           </>
         )}
-        <ChevronDown size={13} />
+        <ChevronDown size={15} />
       </button>
       {open && (
         <div

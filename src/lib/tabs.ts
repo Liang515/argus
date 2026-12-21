@@ -17,6 +17,7 @@ export type ShortcutAction =
   | { type: "recap" }
   | { type: "sidebar" }
   | { type: "duplicate" }
+  | { type: "agents" }
   | { type: "help" }
   | { type: "move"; delta: -1 | 1 }
   /** 終端機字體：1 放大、-1 縮小、0 恢復預設 */
@@ -91,6 +92,7 @@ function windowsShortcut(e: KeyLike): ShortcutAction | null {
     const letter = /^Key([A-Z])$/.exec(e.code)?.[1];
     if (letter === "T") return { type: "new" };
     if (letter === "D") return { type: "duplicate" };
+    if (letter === "A") return { type: "agents" };
     if (letter === "W") return { type: "close" };
     if (letter === "K" || letter === "P") return { type: "palette" };
     if (letter === "J") return { type: "recap" };
@@ -112,6 +114,7 @@ function macShortcut(e: KeyLike): ShortcutAction | null {
     if (e.code === "BracketRight") return { type: "next" };
     if (e.code === "BracketLeft") return { type: "prev" };
     if (e.key.toLowerCase() === "t") return { type: "duplicate" };
+    if (e.key.toLowerCase() === "a") return { type: "agents" };
     if (e.code === "ArrowLeft") return { type: "move", delta: -1 };
     if (e.code === "ArrowRight") return { type: "move", delta: 1 };
     // 美式鍵盤的 ⌘＋ 其實是 ⌘⇧＝
