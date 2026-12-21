@@ -10,6 +10,7 @@ import {
   shortcutAction,
   shortPath,
   type Tab,
+  tabDigit,
   tabLabels,
   tabName,
   tabsShowingBranch,
@@ -304,5 +305,35 @@ describe("tabsShowingBranch", () => {
 
   it("沒有目前分頁時只看同名", () => {
     expect(tabsShowingBranch([tab("a", "/x/argus")], null).size).toBe(0);
+  });
+});
+
+describe("tabDigit", () => {
+  it("前 8 個照位置，9 是最後一個分頁", () => {
+    expect(tabDigit(0, 26)).toBe(1);
+    expect(tabDigit(7, 26)).toBe(8);
+    expect(tabDigit(8, 26)).toBeNull();
+    expect(tabDigit(25, 26)).toBe(9);
+    expect(tabDigit(8, 9)).toBe(9);
+    expect(tabDigit(2, 3)).toBe(3);
+  });
+  it("標示的數字和實際切過去的分頁一致", () => {
+    const tabs = Array.from({ length: 12 }, (_, i) => ({ id: `t${i}`, path: `/p/${i}` }));
+    tabs.forEach((tab, i) => {
+      const digit = tabDigit(i, tabs.length);
+      if (digit === null) return;
+      const action = shortcutAction(
+        {
+          key: String(digit),
+          code: `Digit${digit}`,
+          metaKey: true,
+          ctrlKey: false,
+          shiftKey: false,
+          altKey: false,
+        },
+        "mac",
+      );
+      expect(action && resolveSelect(tabs, null, action)).toBe(tab.id);
+    });
   });
 });

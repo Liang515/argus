@@ -196,6 +196,12 @@ export function overflowAlerts<S extends string>(statuses: S[]): S[] {
   );
 }
 
+/** 分頁旁邊標示的 ⌘ 數字：前 8 個照位置，9 是最後一個分頁（同 resolveSelect），其他沒有。 */
+export function tabDigit(index: number, count: number): number | null {
+  if (index < 8) return index + 1;
+  return index === count - 1 ? 9 : null;
+}
+
 /** 依快捷鍵算出要切到哪個分頁。 */
 export function resolveSelect(tabs: Tab[], activeId: string | null, action: ShortcutAction) {
   if (tabs.length === 0) return null;

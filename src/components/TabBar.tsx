@@ -22,6 +22,7 @@ import {
   overflowAlerts,
   scrollDelta,
   type Tab,
+  tabDigit,
   tabsShowingBranch,
 } from "../lib/tabs";
 import { AgentButtons } from "./AgentButtons";
@@ -253,6 +254,7 @@ export function TabBar({
         {tabs.map((tab, i) => {
           const active = tab.id === activeId;
           const branch = withBranch.has(tab.id) ? branches[tab.id] : null;
+          const digit = tabDigit(i, tabs.length);
           return (
             <div
               key={tab.id}
@@ -265,7 +267,7 @@ export function TabBar({
                   ? "bg-deck-hover text-deck-text shadow-[inset_0_0_0_1px_var(--color-deck-border)]"
                   : "text-deck-muted hover:bg-deck-hover/60 hover:text-deck-text"
               }`}
-              title={`${tab.path}${branches[tab.id] ? `  ⑂ ${branches[tab.id]}` : ""}${i < 9 ? `  (${keys(`⌘${i + 1}`)})` : ""}\n${t("tab.dragHint")}`}
+              title={`${tab.path}${branches[tab.id] ? `  ⑂ ${branches[tab.id]}` : ""}${digit ? `  (${keys(`⌘${digit}`)})` : ""}\n${t("tab.dragHint")}`}
             >
               <button
                 type="button"
@@ -482,6 +484,7 @@ function TabsMenu({
           {tabs.map((tab, i) => {
             const status = statuses[tab.id] ?? "off";
             const branch = branches[tab.id];
+            const digit = tabDigit(i, tabs.length);
             return (
               <button
                 key={tab.id}
@@ -507,7 +510,7 @@ function TabsMenu({
                 {branch && (
                   <span className="max-w-24 truncate text-[11px] text-deck-muted">{branch}</span>
                 )}
-                {i < 9 && <kbd className="text-[11px] text-deck-muted">{keys(`⌘${i + 1}`)}</kbd>}
+                {digit && <kbd className="text-[11px] text-deck-muted">{keys(`⌘${digit}`)}</kbd>}
               </button>
             );
           })}

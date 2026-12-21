@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fuzzyScore, pushRecent, rank } from "./fuzzy";
+import { closedProjects, fuzzyScore, MAX_LISTED, pushRecent, rank, searchPool } from "./fuzzy";
 
 describe("fuzzyScore", () => {
   it("字元依序出現才算符合", () => {
@@ -43,5 +43,34 @@ describe("pushRecent", () => {
   it("移到最前面、去重、限制數量", () => {
     expect(pushRecent(["/a", "/b", "/c"], "/b")).toEqual(["/b", "/a", "/c"]);
     expect(pushRecent(["/a", "/b"], "/c", 2)).toEqual(["/c", "/a"]);
+  });
+});
+
+describe("searchPool", () => {
+  const items = Array.from({ length: 41 }, (_, i) => `/p/${i}`);
+
+  it("沒打字時只列前面幾個", () => {
+    expect(searchPool(items, "")).toHaveLength(MAX_LISTED);
+    expect(searchPool(items, "  ")).toHaveLength(MAX_LISTED);
+  });
+  it("打字時搜全部，排在上限之後的也找得到", () => {
+    expect(rank(searchPool(items, "34"), "34", (p) => [p])).toContain("/p/34");
+  });
+});
+
+describe("closedProjects", () => {
+  it("打字時也搜得到近況裡的專案，去重且不列已開的", () => {
+    expect(closedProjects(["/a", "/b"], ["/b", "/2048", "/open"], new Set(["/open"]), "2")).toEqual(
+      ["/a", "/b", "/2048"],
+    );
+  });
+  it("沒打字時只列最近開過的", () => {
+    expect(closedProjects(["/a", "/open"], ["/2048"], new Set(["/open"]), "")).toEqual(["/a"]);
+  });
+  it("最近開過的保留 100 個，沒打字時只列前 30 個", () => {
+    let recent: string[] = [];
+    for (let i = 0; i < 120; i++) recent = pushRecent(recent, `/p/${i}`);
+    expect(recent).toHaveLength(100);
+    expect(closedProjects(recent, [], new Set(), "")).toHaveLength(MAX_LISTED);
   });
 });

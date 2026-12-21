@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Old
 
 ## [Unreleased]
 
+### Fixed
+
+- **Older projects missing from search**: typing in **Recent work** (`⌘J`) now searches every saved project (up to 50), not just the 30 shown. `⌘K` finds those projects too, and remembers the last 100 projects you opened instead of 30.
+- **Wrong `⌘9` hint**: `⌘9` always jumps to the last tab, but the hint was shown on the ninth. It now appears on the last tab.
+
 ## [0.1.54] - 2026-12-21
 
 ### Added

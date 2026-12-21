@@ -266,6 +266,7 @@ export default function App() {
   // 已經寫進 recap.json 的內容；一樣就不重寫（例如剛讀完檔）
   const savedRecaps = useRef<string | null>(null);
   const overlays = { palette, recapOpen, helpOpen };
+  const recapPaths = useMemo(() => recaps.map((r) => r.path), [recaps]);
   const latest = useRef({ tabs, activeId, statuses, runningAgents, installed, recaps, overlays });
   latest.current = { tabs, activeId, statuses, runningAgents, installed, recaps, overlays };
 
@@ -1425,6 +1426,7 @@ export default function App() {
                 : undefined
           }
           recent={recent}
+          recapPaths={recapPaths}
           actions={paletteActions}
           statuses={statuses}
           runningAgents={runningAgents}

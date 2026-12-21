@@ -1,14 +1,14 @@
 import { Clock, CornerDownLeft, FolderOpen, FolderSearch, GitBranch, Zap } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { AgentId } from "../lib/agents";
-import { rank } from "../lib/fuzzy";
+import { closedProjects, rank } from "../lib/fuzzy";
 import { keys, t } from "../lib/i18n";
 import { type ClaudeStatus, statusLabel } from "../lib/status";
-import { shortPath, type Tab, tabName } from "../lib/tabs";
+import { shortPath, type Tab, tabDigit, tabName } from "../lib/tabs";
 import { StatusDot } from "./TabBar";
 
 type Item =
-  | { kind: "tab"; tab: Tab; index: number }
+  | { kind: "tab"; tab: Tab; digit: number | null }
   | { kind: "recent"; path: string }
   | { kind: "path"; path: string }
   | { kind: "browse" }
@@ -28,6 +28,8 @@ interface Props {
   /** 設定時只列這些動作（例如 ⌘⇧T、⌘⇧A 的選單），不列專案 */
   only?: { placeholder: string; actions: PaletteAction[] };
   recent: string[];
+  /** 近況（⌘J）記得的專案，打字時一起搜尋 */
+  recapPaths: string[];
   actions: PaletteAction[];
   statuses: Record<string, ClaudeStatus>;
   runningAgents: Record<string, AgentId>;
@@ -55,6 +57,7 @@ export function CommandPalette({
   labels,
   only,
   recent,
+  recapPaths,
   actions,
   statuses,
   runningAgents,
@@ -80,12 +83,15 @@ export function CommandPalette({
     if (looksLikePath(q)) return [{ kind: "path", path: q }, { kind: "browse" }];
     const openPaths = new Set(tabs.map((t) => t.path));
     const tabItems: Item[] = rank(
-      tabs.map((tab, index) => ({ kind: "tab" as const, tab, index })),
+      tabs.map((tab, i) => ({ kind: "tab" as const, tab, digit: tabDigit(i, tabs.length) })),
       q,
       (i) => [labels[i.tab.id] ?? tabName(i.tab.path), i.tab.path],
     );
     const recentItems: Item[] = rank(
-      recent.filter((p) => !openPaths.has(p)).map((path) => ({ kind: "recent" as const, path })),
+      closedProjects(recent, recapPaths, openPaths, q).map((path) => ({
+        kind: "recent" as const,
+        path,
+      })),
       q,
       (i) => [tabName(i.path), i.path],
     );
@@ -96,7 +102,7 @@ export function CommandPalette({
     );
     // 沒打字時只列專案，打字後才把動作一起列出來
     return [...tabItems, ...recentItems, ...(q ? actionItems : []), { kind: "browse" }];
-  }, [query, tabs, labels, recent, actions, only]);
+  }, [query, tabs, labels, recent, recapPaths, actions, only]);
 
   const current = Math.min(selected, items.length - 1);
 
@@ -250,9 +256,7 @@ function ItemRow({
   const branch = branches[item.tab.id];
   return (
     <>
-      <span className="w-4 shrink-0 text-center text-[11px]">
-        {item.index < 9 ? item.index + 1 : ""}
-      </span>
+      <span className="w-4 shrink-0 text-center text-[11px]">{item.digit ?? ""}</span>
       {/* 沒有 agent 時留空位，專案名稱才會對齊 */}
       <span className="flex w-2 shrink-0 justify-center">
         <StatusDot

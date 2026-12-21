@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { CornerDownLeft, GitBranch } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AGENTS, type AgentId } from "../lib/agents";
-import { rank } from "../lib/fuzzy";
+import { rank, searchPool } from "../lib/fuzzy";
 import { lang, t } from "../lib/i18n";
 import type { GitChange } from "../lib/project";
 import { type ProjectRecap, projectStatus, relativeTime } from "../lib/recap";
@@ -21,9 +21,6 @@ interface Props {
   onOpen: (path: string, tabId: string | null) => Promise<boolean>;
   onClose: () => void;
 }
-
-/** 列表最多顯示幾個專案（也是查 git 狀態的上限）。 */
-const MAX_SHOWN = 30;
 
 /** 「近況」：所有專案依最後動作時間排列，看每個專案最後做了什麼、做到哪。 */
 export function RecapPanel({
@@ -58,7 +55,7 @@ export function RecapPanel({
     };
   }, []);
 
-  const shown = useMemo(() => recaps.slice(0, MAX_SHOWN), [recaps]);
+  const shown = useMemo(() => searchPool(recaps, query), [recaps, query]);
   // 背景 agent 每動一步 recaps 都會變，只看路徑清單，git 狀態每個專案只查一次
   const pathsKey = shown.map((r) => r.path).join("\n");
 
