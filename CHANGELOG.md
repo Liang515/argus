@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Old
 
 ## [Unreleased]
 
+### Fixed
+
+- **Menus with no match**: pressing Enter in the `⌘⇧T` or `⌘⇧A` list when nothing matches no longer raises an error.
+- **`⌘⇧T` list in the old language**: it now follows a language change right away.
+
 ## [0.1.55] - 2026-12-21
 
 ### Fixed

@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { CornerDownLeft, GitBranch } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AGENTS, type AgentId } from "../lib/agents";
-import { rank, searchPool } from "../lib/fuzzy";
+import { moveSelection, rank, searchPool } from "../lib/fuzzy";
 import { lang, t } from "../lib/i18n";
 import type { GitChange } from "../lib/project";
 import { type ProjectRecap, projectStatus, relativeTime } from "../lib/recap";
@@ -117,7 +117,7 @@ export function RecapPanel({
     if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
     const move = (delta: number) => {
       e.preventDefault();
-      if (items.length) setSelected((s) => (s + delta + items.length) % items.length);
+      setSelected((s) => moveSelection(s, delta, items.length));
     };
     if (e.key === "ArrowDown" || (e.ctrlKey && e.key === "n")) move(1);
     else if (e.key === "ArrowUp" || (e.ctrlKey && e.key === "p")) move(-1);

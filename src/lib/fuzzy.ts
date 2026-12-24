@@ -61,6 +61,11 @@ export function closedProjects(
   );
 }
 
+/** 用方向鍵移動選取，頭尾相接；沒有符合的項目時停在 0（除以 0 會變成 NaN）。 */
+export function moveSelection(selected: number, delta: number, count: number): number {
+  return count === 0 ? 0 : (selected + delta + count) % count;
+}
+
 /** 加入最近開過的清單：移到最前面、去重、限制數量。 */
 export function pushRecent(recent: string[], path: string, limit = 100): string[] {
   return [path, ...recent.filter((p) => p !== path)].slice(0, limit);

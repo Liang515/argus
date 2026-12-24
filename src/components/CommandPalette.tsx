@@ -1,7 +1,7 @@
 import { Clock, CornerDownLeft, FolderOpen, FolderSearch, GitBranch, Zap } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { AgentId } from "../lib/agents";
-import { closedProjects, rank } from "../lib/fuzzy";
+import { closedProjects, moveSelection, rank } from "../lib/fuzzy";
 import { keys, t } from "../lib/i18n";
 import { type ClaudeStatus, statusLabel } from "../lib/status";
 import { shortPath, type Tab, tabDigit, tabName } from "../lib/tabs";
@@ -123,13 +123,14 @@ export function CommandPalette({
     if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
     const move = (delta: number) => {
       e.preventDefault();
-      setSelected((s) => (s + delta + items.length) % items.length);
+      setSelected((s) => moveSelection(s, delta, items.length));
     };
     if (e.key === "ArrowDown" || (e.ctrlKey && e.key === "n")) move(1);
     else if (e.key === "ArrowUp" || (e.ctrlKey && e.key === "p")) move(-1);
     else if (e.key === "Enter") {
       e.preventDefault();
-      void choose(items[current]);
+      // ⌘⇧T、⌘⇧A 的選單可能沒有符合的項目
+      if (items[current]) void choose(items[current]);
     } else if (e.key === "Escape") {
       e.preventDefault();
       onClose();

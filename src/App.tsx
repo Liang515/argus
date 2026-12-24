@@ -1109,6 +1109,7 @@ export default function App() {
     [insertTabAfter, sessionFor],
   );
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: uiLang 只用來在切換語言後重算文字
   const duplicateActions = useMemo<PaletteAction[]>(
     () => [
       {
@@ -1122,10 +1123,11 @@ export default function App() {
         run: () => void duplicateTab("worktree"),
       },
     ],
-    [duplicateTab],
+    [duplicateTab, uiLang],
   );
 
   /** ⌘⇧A：和右上角 agent 選單同一批，預設的排最前面（直接按 Enter 就是它），沒裝的排最後。 */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: uiLang 只用來在切換語言後重算文字
   const agentActions = useMemo<PaletteAction[]>(() => {
     const ready = AGENT_IDS.filter((id) => installed.includes(id));
     ready.sort((a, b) => Number(b === activePreferred) - Number(a === activePreferred));
@@ -1150,7 +1152,7 @@ export default function App() {
         run: () => installAgent(id),
       })),
     ];
-  }, [installed, activePreferred, customAgents, agentAction, customAction, installAgent]);
+  }, [installed, activePreferred, customAgents, agentAction, customAction, installAgent, uiLang]);
 
   const paletteActions = useMemo<PaletteAction[]>(() => {
     const list: PaletteAction[] = [
