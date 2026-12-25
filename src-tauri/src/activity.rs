@@ -17,6 +17,9 @@ const MAX_DETAIL: usize = 400;
 /// 計畫清單最多帶幾項、每項幾個字：整個摘要要小，和畫面輸出一起寫進終端機時才不容易被切斷。
 const MAX_TODOS: usize = 20;
 const MAX_TODO_TEXT: usize = 80;
+/// 背景工作最多帶幾項、每項幾個字（同樣為了讓摘要維持精簡）。
+const MAX_BACKGROUND: usize = 10;
+const MAX_BACKGROUND_TEXT: usize = 80;
 /// hook 原始資料最多讀多少（寫入大檔時 tool_input 會很大）。
 pub const MAX_PAYLOAD: u64 = 2 * 1024 * 1024;
 
@@ -74,6 +77,9 @@ pub enum Event {
     Stop {
         #[serde(skip_serializing_if = "Option::is_none")]
         reply: Option<String>,
+        /// 回覆結束後還在背景執行的工作（Claude 的 `background_tasks`），每項一句說明
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        background: Vec<String>,
     },
 }
 
@@ -97,6 +103,34 @@ fn clip_to(s: &str, max: usize) -> String {
 fn fuller(full: &str, shown: &str) -> Option<String> {
     let full = clip_to(full.trim(), MAX_DETAIL);
     (!full.is_empty() && full != shown).then_some(full)
+}
+
+/// 去掉 Claude 在背景工作結束時自動送出的 `<task-notification>` 段落，留下使用者真正打的字。
+/// 只處理開頭的完整段落，使用者在訊息中間提到這個標籤時不受影響。
+fn typed_prompt(prompt: &str) -> &str {
+    const END: &str = "</task-notification>";
+    let mut rest = prompt.trim_start();
+    while rest.starts_with("<task-notification>") {
+        let Some(end) = rest.find(END) else { break };
+        rest = rest[end + END.len()..].trim_start();
+    }
+    rest
+}
+
+/// Claude `Stop` 事件附的背景工作裡，還在執行的那幾項；沒有說明就用指令或種類代替。
+fn background_tasks(v: &Value) -> Vec<String> {
+    v.get("background_tasks")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|task| str_of(task, "status") == "running")
+        .map(|task| {
+            let text = clip(first_str(task, &["description", "command", "type"]));
+            clip_to(&text, MAX_BACKGROUND_TEXT)
+        })
+        .filter(|text| !text.is_empty())
+        .take(MAX_BACKGROUND)
+        .collect()
 }
 
 /// 檔案的完整路徑（給側欄的「用編輯器打開」）；沒有就是 None。
@@ -341,7 +375,10 @@ fn summarize_agy(v: &Value, cwd: Option<&str>) -> Option<Event> {
                 path,
             })
         }
-        "Stop" => Some(Event::Stop { reply: None }),
+        "Stop" => Some(Event::Stop {
+            reply: None,
+            background: Vec::new(),
+        }),
         _ => None,
     }
 }
@@ -368,8 +405,12 @@ fn summarize_value(v: &Value) -> Option<Event> {
     let input = v.get("tool_input").cloned().unwrap_or(Value::Null);
     match str_of(v, "hook_event_name") {
         "UserPromptSubmit" => {
-            let full = str_of(v, "prompt");
+            let full = typed_prompt(str_of(v, "prompt"));
             let text = clip(full);
+            // 只有背景工作的通知：不是使用者說的話，不更新「活動」與「近況」的最後指令
+            if text.is_empty() {
+                return None;
+            }
             Some(Event::Prompt {
                 detail: fuller(full, &text),
                 text,
@@ -418,7 +459,10 @@ fn summarize_value(v: &Value) -> Option<Event> {
         }),
         // 工具失敗時 Claude 不送 PostToolUse，改送這個
         "PostToolUseFailure" => Some(Event::End { id, ok: false }),
-        "Stop" => Some(Event::Stop { reply: None }),
+        "Stop" => Some(Event::Stop {
+            reply: None,
+            background: background_tasks(v),
+        }),
         _ => None,
     }
 }
@@ -452,8 +496,9 @@ pub fn summarize_and_record(
 ) -> Option<Event> {
     let v: Value = serde_json::from_str(payload).ok()?;
     match summarize_value(&v)? {
-        Event::Stop { .. } => Some(Event::Stop {
+        Event::Stop { background, .. } => Some(Event::Stop {
             reply: replies_dir.and_then(|dir| crate::replies::record_from_value(dir, &v, origin)),
+            background,
         }),
         event => Some(event),
     }
@@ -509,7 +554,10 @@ mod tests {
         );
         assert_eq!(
             run(json!({"hook_event_name": "Stop"})),
-            Some(Event::Stop { reply: None })
+            Some(Event::Stop {
+                reply: None,
+                background: vec![],
+            })
         );
         assert_eq!(run(json!({"hook_event_name": "SessionStart"})), None);
         assert_eq!(summarize("not json"), None);
@@ -603,7 +651,10 @@ mod tests {
         );
         assert_eq!(
             run(json!({"hookEventName": "Stop"})),
-            Some(Event::Stop { reply: None })
+            Some(Event::Stop {
+                reply: None,
+                background: vec![],
+            })
         );
         assert_eq!(run(json!({"hookEventName": "SessionStart"})), None);
     }
@@ -665,6 +716,56 @@ mod tests {
         };
         assert_eq!(target, "跑 Rust 測試");
         assert_eq!(detail.as_deref(), Some("cargo test --quiet 2>&1 | tail"));
+    }
+
+    #[test]
+    fn background_notifications_are_not_user_prompts() {
+        let prompt = |text: &str| {
+            run(json!({"hook_event_name": "UserPromptSubmit", "prompt": text})).map(|e| match e {
+                Event::Prompt { text, .. } => text,
+                other => panic!("{other:?}"),
+            })
+        };
+        let note = "<task-notification>\n<task-id>a</task-id>\n<status>completed</status>\n</task-notification>";
+        assert_eq!(prompt(note), None);
+        assert_eq!(prompt(&format!("{note}\n{note}\n")), None);
+        assert_eq!(prompt(&format!("{note}\n繼續做")), Some("繼續做".into()));
+        // 使用者自己提到標籤，或段落不完整時照常顯示
+        let mention = "為什麼近況出現 <task-notification>？";
+        assert_eq!(prompt(mention), Some(mention.into()));
+        assert_eq!(
+            prompt("<task-notification> 是什麼"),
+            Some("<task-notification> 是什麼".into())
+        );
+    }
+
+    #[test]
+    fn stop_lists_running_background_tasks() {
+        // 欄位依 Claude Code 2.1.358 實際送出的內容
+        let event = run(json!({
+            "hook_event_name": "Stop",
+            "background_tasks": [
+                {"id": "a", "type": "shell", "status": "running",
+                 "description": "Wait for CI", "command": "gh run watch 1"},
+                {"id": "b", "type": "shell", "status": "completed",
+                 "description": "Build", "command": "make"},
+                {"id": "c", "type": "shell", "status": "running",
+                 "description": "", "command": "npm run dev"},
+                "不是物件"
+            ]
+        }));
+        let expected = Event::Stop {
+            reply: None,
+            background: vec!["Wait for CI".into(), "npm run dev".into()],
+        };
+        assert_eq!(event, Some(expected));
+        assert_eq!(
+            serde_json::to_string(&event).unwrap(),
+            r#"{"k":"stop","background":["Wait for CI","npm run dev"]}"#
+        );
+        // 沒有背景工作時摘要和以前一樣
+        let none = run(json!({"hook_event_name": "Stop", "background_tasks": []}));
+        assert_eq!(serde_json::to_string(&none).unwrap(), r#"{"k":"stop"}"#);
     }
 
     #[test]

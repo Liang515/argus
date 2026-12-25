@@ -27,7 +27,8 @@ export type ActivityEvent =
     }
   | { k: "todos"; items: { text: string; status: string }[] }
   /** 這一輪結束；reply 是存到 ~/.argus/replies/ 的完整回覆 id（側欄「回覆」） */
-  | { k: "stop"; reply?: string };
+  /** background：回覆結束後還在背景執行的工作說明（目前只有 Claude 會回報） */
+  | { k: "stop"; reply?: string; background?: string[] };
 
 export interface ActivityItem {
   key: number;
@@ -99,7 +100,13 @@ export function parseActivity(json: string): ActivityEvent | null {
           ),
         };
       case "stop":
-        return typeof e.reply === "string" ? { k: "stop", reply: e.reply } : { k: "stop" };
+        return {
+          k: "stop",
+          ...(typeof e.reply === "string" && { reply: e.reply }),
+          ...(Array.isArray(e.background) && {
+            background: e.background.filter((text) => typeof text === "string"),
+          }),
+        };
       default:
         return null;
     }

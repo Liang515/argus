@@ -190,6 +190,8 @@ export default function App() {
   const [branches, setBranches] = useState<Record<string, string | null>>({});
   const [statuses, setStatuses] = useState<Record<string, ClaudeStatus>>({});
   const [runningAgents, setRunningAgents] = useState<Record<string, AgentId>>({});
+  // 各分頁上一輪回覆結束後還在背景執行的工作（燈號旁的小黃點）
+  const [background, setBackground] = useState<Record<string, string[]>>({});
   const [activities, setActivities] = useState<Record<string, ActivityState>>({});
   // 每個專案（路徑）收到新回覆的次數，側欄「回覆」據此重新讀檔
   const [replySignals, setReplySignals] = useState<Record<string, number>>({});
@@ -292,6 +294,7 @@ export default function App() {
           }
           setStatuses((prev) => ({ ...prev, [id]: status }));
           setRunningAgents((prev) => ({ ...prev, [id]: agent }));
+          if (status === "off") setBackground((prev) => ({ ...prev, [id]: [] }));
           setRecaps((prev) => noteStatus(prev, tab.path, status, agent, Date.now()));
           if (status === "done" || status === "idle" || status === "off") {
             const endedAt = Date.now();
@@ -317,6 +320,9 @@ export default function App() {
             [id]: applyActivity(prev[id] ?? EMPTY_ACTIVITY, event, Date.now()),
           }));
           setRecaps((prev) => noteActivity(prev, tab.path, event, Date.now(), agent));
+          if (event.k === "stop") {
+            setBackground((prev) => ({ ...prev, [id]: event.background ?? [] }));
+          }
           if (event.k === "stop" && event.reply) {
             setReplySignals((prev) => ({ ...prev, [tab.path]: (prev[tab.path] ?? 0) + 1 }));
           }
@@ -1333,6 +1339,7 @@ export default function App() {
         branches={branches}
         statuses={statuses}
         runningAgents={runningAgents}
+        background={background}
         collisions={collisions}
         preferredAgent={activePreferred}
         installed={installed}
@@ -1438,6 +1445,7 @@ export default function App() {
           actions={paletteActions}
           statuses={statuses}
           runningAgents={runningAgents}
+          background={background}
           branches={branches}
           onSelectTab={setActiveId}
           onOpenPath={openTypedPath}

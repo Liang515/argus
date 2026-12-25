@@ -89,7 +89,10 @@ pub fn codex_osc_messages(
     }
     out.push("argus;done;codex".into());
     let reply = replies_dir.and_then(|dir| crate::replies::record_codex_value(dir, &v, origin));
-    if let Ok(json) = serde_json::to_string(&activity::Event::Stop { reply }) {
+    if let Ok(json) = serde_json::to_string(&activity::Event::Stop {
+        reply,
+        background: Vec::new(),
+    }) {
         out.push(format!("argus-activity;{json}"));
     }
     out

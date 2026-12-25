@@ -22,6 +22,10 @@ describe("parseActivity", () => {
       target: "npm test",
     });
     expect(parseActivity('{"k":"stop"}')).toEqual({ k: "stop" });
+    expect(parseActivity('{"k":"stop","background":["Wait for CI",1]}')).toEqual({
+      k: "stop",
+      background: ["Wait for CI"],
+    });
     expect(
       parseActivity('{"k":"done","id":"c1","verb":"run","target":"Run tests","ok":true}'),
     ).toEqual({

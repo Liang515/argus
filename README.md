@@ -8,7 +8,7 @@ A terminal workspace for coding agents on macOS (and, in preview, Windows). Keep
 
 ## Features
 
-- **Status lights on every tab**: running (pulsing yellow), waiting for your confirmation (red), done (green). You don't need to switch tabs to know who needs you.
+- **Status lights on every tab**: running (pulsing yellow), waiting for your confirmation (red), done (green). You don't need to switch tabs to know who needs you. A small yellow dot on the green light means Claude Code is ready for your next message but still has work running in the background; hover to see what.
 - **One launcher for several agents**: start or resume Claude Code, `agy` or Codex from the tab bar. If the tab is busy, the chosen agent opens in a new tab for the same folder instead of interrupting the current one.
 - **Project sidebar** with four views: **Replies** (what each agent told you at the end of every turn, readable as Markdown, with "Send for review"), **Activity** (Claude's to-do plan with a progress bar, and each step as Claude or `agy` works: files read and edited, commands run with ✓/✗ and duration), **Changes** (live Git status) and **Handoff** (the project's `HANDOFF.md` or `CLAUDE.md`, rendered as it is updated).
 - **Recent work across projects (⌘J)**: all projects sorted by last activity, showing the status light, branch, last prompt, edited files, and uncommitted Git count — the last prompt and edited files stay even after the tab is closed. Search (older projects not shown in the list are included) and press Enter to jump back or reopen it.

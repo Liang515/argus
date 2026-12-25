@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Old
 
 ## [Unreleased]
 
+### Added
+
+- **Background work indicator** (Claude Code): when Claude has finished replying but still has background work running, such as a build or a review, the green light gets a small yellow dot. Hover over it to see what is running. If you stop a task yourself from Claude's `/tasks`, the dot stays until its next reply ends.
+
+### Fixed
+
+- **Background notices shown as your prompt**: when Claude's background work finished, its automatic `<task-notification>` message appeared in Activity and replaced the last prompt in Recent work. Only what you typed is shown now.
+
 ## [0.1.56] - 2026-12-25
 
 ### Changed

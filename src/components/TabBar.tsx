@@ -15,7 +15,7 @@ import type { CustomAgent } from "../lib/customAgents";
 import type { HandoffPhase } from "../lib/handoff";
 import { keys, t } from "../lib/i18n";
 import { isMac } from "../lib/platform";
-import { type ClaudeStatus, statusLabel } from "../lib/status";
+import { backgroundLabel, type ClaudeStatus, statusLabel } from "../lib/status";
 import {
   dropIndex,
   hiddenTabIds,
@@ -38,10 +38,13 @@ export function StatusDot({
   status,
   agent,
   active,
+  background,
 }: {
   status: ClaudeStatus;
   agent: AgentId;
   active: boolean;
+  /** 回覆結束後還在背景執行的工作：燈號角落加小黃點 */
+  background?: string[];
 }) {
   if (status === "off") return null;
   // 背景分頁在等確認時加光暈閃爍，讓人一眼看到
@@ -49,13 +52,19 @@ export function StatusDot({
     status === "needs-input" && !active
       ? "animate-pulse shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-status-alert)_35%,transparent)]"
       : "";
+  const running = backgroundLabel(status, background);
+  const label = running ? `${statusLabel(status, agent)}\n${running}` : statusLabel(status, agent);
   return (
     <span
       role="img"
-      aria-label={statusLabel(status, agent)}
-      title={statusLabel(status, agent)}
-      className={`h-2 w-2 shrink-0 rounded-full ${DOT_CLASS[status]} ${alert}`}
-    />
+      aria-label={label}
+      title={label}
+      className={`relative h-2 w-2 shrink-0 rounded-full ${DOT_CLASS[status]} ${alert}`}
+    >
+      {running && (
+        <span className="absolute -right-[3px] -bottom-[3px] h-[6px] w-[6px] rounded-full bg-status-running ring-1 ring-deck-panel" />
+      )}
+    </span>
   );
 }
 
@@ -66,6 +75,8 @@ interface Props {
   branches: Record<string, string | null>;
   statuses: Record<string, ClaudeStatus>;
   runningAgents: Record<string, AgentId>;
+  /** 各分頁回覆結束後還在背景執行的工作 */
+  background: Record<string, string[]>;
   /** 和其他分頁在短時間內改了同一個檔案（撞檔警示） */
   collisions: Record<string, Collision[]>;
   preferredAgent: AgentId;
@@ -106,6 +117,7 @@ export function TabBar({
   branches,
   statuses,
   runningAgents,
+  background,
   collisions,
   preferredAgent,
   installed,
@@ -284,6 +296,7 @@ export function TabBar({
                   status={statuses[tab.id] ?? "off"}
                   agent={runningAgents[tab.id] ?? "claude"}
                   active={active}
+                  background={background[tab.id]}
                 />
                 {collisions[tab.id] && (
                   <CollisionMark tab={tab} collisions={collisions[tab.id]} labels={labels} />
@@ -325,6 +338,7 @@ export function TabBar({
           branches={branches}
           statuses={statuses}
           runningAgents={runningAgents}
+          background={background}
           hidden={hidden}
           onSelect={onSelect}
         />
@@ -419,6 +433,7 @@ function TabsMenu({
   branches,
   statuses,
   runningAgents,
+  background,
   hidden,
   onSelect,
 }: {
@@ -428,6 +443,8 @@ function TabsMenu({
   branches: Record<string, string | null>;
   statuses: Record<string, ClaudeStatus>;
   runningAgents: Record<string, AgentId>;
+  /** 各分頁回覆結束後還在背景執行的工作 */
+  background: Record<string, string[]>;
   hidden: string[];
   onSelect: (id: string) => void;
 }) {
@@ -504,6 +521,7 @@ function TabsMenu({
                     status={status}
                     agent={runningAgents[tab.id] ?? "claude"}
                     active={tab.id === activeId}
+                    background={background[tab.id]}
                   />
                 </span>
                 <span className="min-w-0 flex-1 truncate">{labels[tab.id]}</span>

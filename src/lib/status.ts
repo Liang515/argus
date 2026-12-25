@@ -17,6 +17,18 @@ export function parseArgusOsc(data: string): { status: ClaudeStatus; agent: Agen
   return { status: status as ClaudeStatus, agent: isAgentId(agent) ? agent : "claude" };
 }
 
+/**
+ * 輪到使用者、但背景還有工作在跑時的說明；其他情況回傳 null。
+ * 執行中或等你確認時主燈已經說明狀況，不再疊加。
+ */
+export function backgroundLabel(
+  status: ClaudeStatus,
+  background: readonly string[] | undefined,
+): string | null {
+  if (!background?.length || (status !== "done" && status !== "idle")) return null;
+  return t("status.background", { tasks: background.join("\n") });
+}
+
 /** Codex（0.180 實測）自己送的狀態 OSC：`ESC ] 7501 ; state=<狀態>:app=codex[:kind=permission] ST`。 */
 export const CODEX_STATE_OSC = 7501;
 

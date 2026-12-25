@@ -33,6 +33,8 @@ interface Props {
   actions: PaletteAction[];
   statuses: Record<string, ClaudeStatus>;
   runningAgents: Record<string, AgentId>;
+  /** 各分頁回覆結束後還在背景執行的工作 */
+  background: Record<string, string[]>;
   branches: Record<string, string | null>;
   onSelectTab: (id: string) => void;
   /** 回傳 false 代表路徑不是資料夾 */
@@ -61,6 +63,7 @@ export function CommandPalette({
   actions,
   statuses,
   runningAgents,
+  background,
   branches,
   onSelectTab,
   onOpenPath,
@@ -179,6 +182,7 @@ export function CommandPalette({
                 label={item.kind === "tab" ? (labels[item.tab.id] ?? tabName(item.tab.path)) : ""}
                 statuses={statuses}
                 runningAgents={runningAgents}
+                background={background}
                 branches={branches}
               />
               {i === current && <CornerDownLeft size={13} className="shrink-0 text-deck-muted" />}
@@ -209,6 +213,7 @@ function ItemRow({
   label,
   statuses,
   runningAgents,
+  background,
   branches,
 }: {
   item: Item;
@@ -216,6 +221,8 @@ function ItemRow({
   label: string;
   statuses: Record<string, ClaudeStatus>;
   runningAgents: Record<string, AgentId>;
+  /** 各分頁回覆結束後還在背景執行的工作 */
+  background: Record<string, string[]>;
   branches: Record<string, string | null>;
 }) {
   if (item.kind === "browse") {
@@ -264,6 +271,7 @@ function ItemRow({
           status={status}
           agent={runningAgents[item.tab.id] ?? "claude"}
           active={item.tab.id === activeId}
+          background={background[item.tab.id]}
         />
       </span>
       <span className="font-medium text-deck-text">{label}</span>

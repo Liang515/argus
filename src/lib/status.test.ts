@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { t } from "./i18n";
 import {
+  backgroundLabel,
   backgroundSessionId,
   claudeStatusAfterKey,
   codexStatusAfterInput,
@@ -115,6 +116,23 @@ describe("isCodexPromptAnswer", () => {
     expect(isCodexPromptAnswer("\x1b")).toBe(true);
     expect(isCodexPromptAnswer("\x1b[B")).toBe(false);
     expect(isCodexPromptAnswer("\t")).toBe(false);
+  });
+});
+
+describe("backgroundLabel", () => {
+  it("輪到使用者、背景還有工作時列出在跑什麼", () => {
+    expect(backgroundLabel("done", ["Wait for CI", "npm run dev"])).toBe(
+      t("status.background", { tasks: "Wait for CI\nnpm run dev" }),
+    );
+    expect(backgroundLabel("idle", ["npm run dev"])).not.toBeNull();
+  });
+
+  it("沒有背景工作，或主燈已經是黃／紅／無時不顯示", () => {
+    expect(backgroundLabel("done", [])).toBeNull();
+    expect(backgroundLabel("done", undefined)).toBeNull();
+    for (const status of ["running", "needs-input", "off"] as const) {
+      expect(backgroundLabel(status, ["npm run dev"])).toBeNull();
+    }
   });
 });
 
