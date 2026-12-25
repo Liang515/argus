@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Old
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-25
+
 ### Fixed
 
 - **No cursor while composing with an input method**: with Zhuyin and similar input methods, moving back with the arrow keys to pick another character gave no sign of where you were. A cursor now shows your position in the text you haven't confirmed yet.
