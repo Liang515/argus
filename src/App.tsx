@@ -67,7 +67,7 @@ import {
   TIGHT_WIDTH,
   toggleSidebar,
 } from "./lib/sidebar";
-import type { ClaudeStatus } from "./lib/status";
+import { type ClaudeStatus, keepsBackground } from "./lib/status";
 import {
   activeAfterClose,
   insertByProject,
@@ -294,7 +294,7 @@ export default function App() {
           }
           setStatuses((prev) => ({ ...prev, [id]: status }));
           setRunningAgents((prev) => ({ ...prev, [id]: agent }));
-          if (status === "off") setBackground((prev) => ({ ...prev, [id]: [] }));
+          if (!keepsBackground(status, agent)) setBackground((prev) => ({ ...prev, [id]: [] }));
           setRecaps((prev) => noteStatus(prev, tab.path, status, agent, Date.now()));
           if (status === "done" || status === "idle" || status === "off") {
             const endedAt = Date.now();
@@ -1459,6 +1459,7 @@ export default function App() {
           tabs={tabs}
           statuses={statuses}
           runningAgents={runningAgents}
+          background={background}
           branches={branches}
           onOpen={openRecap}
           onClose={closeRecap}

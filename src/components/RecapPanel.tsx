@@ -16,6 +16,8 @@ interface Props {
   tabs: Tab[];
   statuses: Record<string, ClaudeStatus>;
   runningAgents: Record<string, AgentId>;
+  /** 各分頁回覆結束後還在背景執行的工作 */
+  background: Record<string, string[]>;
   branches: Record<string, string | null>;
   /** 有開著的分頁就切過去，否則開新分頁；資料夾不在了回傳 false */
   onOpen: (path: string, tabId: string | null) => Promise<boolean>;
@@ -28,6 +30,7 @@ export function RecapPanel({
   tabs,
   statuses,
   runningAgents,
+  background,
   branches,
   onOpen,
   onClose,
@@ -192,7 +195,12 @@ export function RecapPanel({
                 >
                   <div className="flex items-center gap-2 text-[13px]">
                     <span className="flex w-2 shrink-0 justify-center">
-                      <StatusDot status={status} agent={agent ?? "claude"} active={false} />
+                      <StatusDot
+                        status={status}
+                        agent={agent ?? "claude"}
+                        active={false}
+                        background={tabId ? background[tabId] : undefined}
+                      />
                     </span>
                     <span className="font-medium text-deck-text">{tabName(recap.path)}</span>
                     {branch && (

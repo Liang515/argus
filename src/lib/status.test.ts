@@ -7,6 +7,7 @@ import {
   codexStatusAfterInput,
   isCodexPromptAnswer,
   isPromptAnswer,
+  keepsBackground,
   looksLikeAgyPermissionPrompt,
   looksLikeAgyReady,
   looksLikePermissionPrompt,
@@ -133,6 +134,20 @@ describe("backgroundLabel", () => {
     for (const status of ["running", "needs-input", "off"] as const) {
       expect(backgroundLabel(status, ["npm run dev"])).toBeNull();
     }
+  });
+});
+
+describe("keepsBackground", () => {
+  it("Claude 還在就留著，等下一輪結束再更新", () => {
+    for (const status of ["idle", "running", "needs-input", "done"] as const) {
+      expect(keepsBackground(status, "claude")).toBe(true);
+    }
+  });
+
+  it("agent 離開或換成別的 agent 就清掉，不會顯示 Claude 留下的工作", () => {
+    expect(keepsBackground("off", "claude")).toBe(false);
+    expect(keepsBackground("idle", "codex")).toBe(false);
+    expect(keepsBackground("idle", "agy")).toBe(false);
   });
 });
 

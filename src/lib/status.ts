@@ -29,6 +29,14 @@ export function backgroundLabel(
   return t("status.background", { tasks: background.join("\n") });
 }
 
+/**
+ * 燈號改變後還要不要留著上一輪回報的背景工作。只有 Claude 會回報，所以 agent 離開（off）
+ * 或分頁換成別的 agent（Claude 當掉後直接開 Codex，不會經過 off）就清掉。
+ */
+export function keepsBackground(status: ClaudeStatus, agent: AgentId): boolean {
+  return status !== "off" && agent === "claude";
+}
+
 /** Codex（0.180 實測）自己送的狀態 OSC：`ESC ] 7501 ; state=<狀態>:app=codex[:kind=permission] ST`。 */
 export const CODEX_STATE_OSC = 7501;
 
