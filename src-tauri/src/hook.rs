@@ -26,16 +26,39 @@ pub struct HookMessage {
     pub osc: Vec<String>,
 }
 
-/// Claude 的 Notification 事件要看內容才知道是「等你確認」還是「做完在等下一句」。
-fn classify<'a>(state: &'a str, payload: &str) -> &'a str {
+/// Claude 只是告知、不需要使用者回應的通知類型：不改燈號。登入成功（`auth_success`）若當成
+/// 等你確認，按 Enter 關掉登入畫面後會變成執行中，之後沒有 hook 就一直卡在黃燈。
+/// 沒列到的類型一律當成等你確認，寧可多亮紅燈也不要漏掉。
+pub const INFO_NOTIFICATIONS: &[&str] = &[
+    "auth_success",
+    "auth_storage_failure",
+    "elicitation_complete",
+    "elicitation_response",
+    "agent_completed",
+    "quota_auto_resume_fired",
+    "quota_auto_resume_disabled",
+    "plugin_notification",
+];
+
+/// Claude 的 Notification 事件要看內容才知道是「等你確認」還是「做完在等下一句」；
+/// 只是告知的通知回傳 None，不送燈號。
+fn classify<'a>(state: &'a str, payload: &str) -> Option<&'a str> {
     if state != "notify" {
-        return state;
+        return Some(state);
     }
-    if payload.contains("idle_prompt") || payload.contains("waiting for your input") {
-        "done"
-    } else {
-        "needs-input"
+    if INFO_NOTIFICATIONS
+        .iter()
+        .any(|kind| payload.contains(&format!(r#""notification_type":"{kind}""#)))
+    {
+        return None;
     }
+    Some(
+        if payload.contains("idle_prompt") || payload.contains("waiting for your input") {
+            "done"
+        } else {
+            "needs-input"
+        },
+    )
 }
 
 /// 狀態加上活動摘要，順序和 macOS hook 寫進終端機的一樣（先燈號，前端才知道活動是哪個 agent 的）。
@@ -53,7 +76,9 @@ pub fn osc_messages_with(
     replies_dir: Option<&std::path::Path>,
     origin: &ReplyOrigin,
 ) -> Vec<String> {
-    let state = classify(state, payload);
+    let Some(state) = classify(state, payload) else {
+        return Vec::new();
+    };
     let mut out = vec![match agent {
         Some(agent) => format!("argus;{state};{agent}"),
         None => format!("argus;{state}"),
@@ -278,17 +303,16 @@ pub fn hook_main(args: &[String]) {
     if let Some((state, agent)) = parsed
         && let (Ok(pipe), Ok(id)) = (std::env::var(PIPE_ENV), std::env::var(TAB_ENV))
     {
-        let message = HookMessage {
-            id,
-            osc: osc_messages_with(
-                state,
-                agent,
-                &payload,
-                crate::replies::default_dir().as_deref(),
-                &ReplyOrigin::from_env(),
-            ),
-        };
-        if let Ok(bytes) = serde_json::to_vec(&message) {
+        let osc = osc_messages_with(
+            state,
+            agent,
+            &payload,
+            crate::replies::default_dir().as_deref(),
+            &ReplyOrigin::from_env(),
+        );
+        if !osc.is_empty()
+            && let Ok(bytes) = serde_json::to_vec(&HookMessage { id, osc })
+        {
             send(&pipe, &bytes);
         }
     }
@@ -457,6 +481,25 @@ mod tests {
             osc_messages("running", Some("agy"), ""),
             vec!["argus;running;agy"]
         );
+    }
+
+    #[test]
+    fn informational_notifications_leave_the_light_alone() {
+        for kind in ["auth_success", "agent_completed", "plugin_notification"] {
+            let payload = format!(r#"{{"message":"x","notification_type":"{kind}"}}"#);
+            assert!(osc_messages("notify", None, &payload).is_empty(), "{kind}");
+        }
+        // 不認得的類型、舊版沒有類型的通知：寧可亮紅燈，不要漏掉等確認
+        for payload in [
+            r#"{"message":"auth_success","notification_type":"permission_prompt"}"#,
+            r#"{"notification_type":"something_new"}"#,
+            "{}",
+        ] {
+            assert_eq!(
+                osc_messages("notify", None, payload),
+                vec!["argus;needs-input"]
+            );
+        }
     }
 
     #[test]

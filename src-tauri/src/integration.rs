@@ -18,6 +18,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::json;
 
+use crate::hook::INFO_NOTIFICATIONS;
+
 /// Codex `notify` 覆寫參數的環境變數名稱（`codex -c "$ARGUS_CODEX_NOTIFY"`）。
 pub const CODEX_NOTIFY_ENV: &str = "ARGUS_CODEX_NOTIFY";
 
@@ -61,7 +63,14 @@ fn hook_script_with(script: &str, argus_bin: Option<&Path>) -> String {
     let bin = argus_bin
         .map(|p| shell_quote(&p.to_string_lossy()))
         .unwrap_or_else(|| "''".into());
-    with_target_lookup(script).replace("__ARGUS_BIN__", &bin)
+    let info = INFO_NOTIFICATIONS
+        .iter()
+        .map(|kind| format!(r#"*'"notification_type":"{kind}"'*"#))
+        .collect::<Vec<_>>()
+        .join("|");
+    with_target_lookup(script)
+        .replace("__ARGUS_BIN__", &bin)
+        .replace("__ARGUS_INFO_NOTIFICATIONS__", &info)
 }
 
 const HOOK_SCRIPT: &str = r#"#!/bin/sh
@@ -71,6 +80,8 @@ payload=$(cat)
 [ -n "$ARGUS_TTY" ] || exit 0
 if [ "$state" = "notify" ]; then
   case "$payload" in
+    # 只是告知的通知（例如登入成功）不改燈號
+    __ARGUS_INFO_NOTIFICATIONS__) exit 0 ;;
     *idle_prompt*|*"waiting for your input"*) state="done" ;;
     *) state="needs-input" ;;
   esac
@@ -749,6 +760,26 @@ mod tests {
                 r#"{"notification_type":"idle_prompt"}"#
             ),
             "\x1b]7777;argus;done\x07"
+        );
+    }
+
+    /// 登入成功的通知若亮紅燈，按 Enter 關掉登入畫面後會變黃燈，之後沒有 hook 就卡住。
+    #[test]
+    fn hook_script_ignores_informational_notifications() {
+        let dir = tempfile::tempdir().unwrap();
+        install_to(dir.path()).unwrap();
+        for kind in ["auth_success", "agent_completed", "plugin_notification"] {
+            let payload = format!(r#"{{"message":"x","notification_type":"{kind}"}}"#);
+            assert_eq!(run_hook(dir.path(), "notify", &payload), "", "{kind}");
+        }
+        // 訊息內文剛好提到不算，真的在等確認仍要亮紅燈
+        assert_eq!(
+            run_hook(
+                dir.path(),
+                "notify",
+                r#"{"message":"auth_success","notification_type":"permission_prompt"}"#
+            ),
+            "\x1b]7777;argus;needs-input\x07"
         );
     }
 

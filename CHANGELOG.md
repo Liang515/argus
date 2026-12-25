@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Old
 
 ## [Unreleased]
 
+### Fixed
+
+- **Light stuck on yellow after `/login`** (Claude Code): a successful login was treated as a question waiting for you, so pressing Enter to continue turned the light yellow and it stayed that way. Notices that need no answer no longer change the light.
+
 ## [0.2.0] - 2026-12-25
 
 ### Added
