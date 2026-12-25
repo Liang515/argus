@@ -70,6 +70,7 @@ import {
 import type { ClaudeStatus } from "./lib/status";
 import {
   activeAfterClose,
+  insertByProject,
   moveTab,
   resolveSelect,
   shortcutAction,
@@ -664,8 +665,13 @@ export default function App() {
 
   const addTab = useCallback(async () => {
     const dir = await open({ directory: true, multiple: false, title: t("app.pickFolder") });
-    if (typeof dir === "string") openDir(dir);
-  }, [openDir]);
+    if (typeof dir !== "string") return;
+    // 按「＋」就是要開新的：專案已經開著也再開一個分頁，不切回舊的（那是 ⌘K 的工作）
+    const tab: Tab = { id: crypto.randomUUID(), path: dir };
+    setRecent((prev) => pushRecent(prev, dir));
+    setTabs((prev) => insertByProject(prev, tab));
+    setActiveId(tab.id);
+  }, []);
 
   const openTypedPath = useCallback(
     async (input: string) => {

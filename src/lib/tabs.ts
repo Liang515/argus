@@ -138,6 +138,13 @@ function macShortcut(e: KeyLike): ShortcutAction | null {
   return null;
 }
 
+/** 把新分頁放在同專案（同路徑）最後一個分頁的右邊；專案還沒開就放最後。 */
+export function insertByProject(tabs: Tab[], tab: Tab): Tab[] {
+  const last = tabs.map((t) => t.path).lastIndexOf(tab.path);
+  const at = last === -1 ? tabs.length : last + 1;
+  return [...tabs.slice(0, at), tab, ...tabs.slice(at)];
+}
+
 /** 把分頁移到指定位置（超出範圍就停在頭尾）；位置沒變時回傳原陣列。 */
 export function moveTab(tabs: Tab[], id: string, toIndex: number): Tab[] {
   const from = tabs.findIndex((t) => t.id === id);

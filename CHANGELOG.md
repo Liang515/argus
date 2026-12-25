@@ -6,10 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Old
 
 ## [Unreleased]
 
+### Changed
+
+- **`+` always opens a new tab**: choosing a project that is already open now adds another tab next to its existing ones, instead of jumping back to the old tab. Picking a project from the `⌘K` or `⌘J` list still switches to its open tab.
+
 ### Fixed
 
 - **Menus with no match**: pressing Enter in the `⌘⇧T` or `⌘⇧A` list when nothing matches no longer raises an error.
 - **`⌘⇧T` list in the old language**: it now follows a language change right away.
+- **Codex status lights**: Argus now follows the state Codex itself reports, so the first prompt turns the light yellow, approval prompts turn it red, and commands such as `/status` no longer affect it. Older Codex versions still use the previous detection, which now also recognizes Codex's current approval wording.
+- **Garbled text after long use**: with many different characters on screen over time (Chinese in particular), the terminal could start drawing the wrong glyphs until the font size was changed. The conversation itself was never affected.
 
 ## [0.1.55] - 2026-12-21
 

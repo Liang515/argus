@@ -3,12 +3,14 @@ import { t } from "./i18n";
 import {
   backgroundSessionId,
   claudeStatusAfterKey,
+  codexStatusAfterInput,
   isCodexPromptAnswer,
   isPromptAnswer,
   looksLikeAgyPermissionPrompt,
   looksLikeAgyReady,
   looksLikePermissionPrompt,
   parseArgusOsc,
+  parseCodexState,
   statusLabel,
   stripAnsi,
 } from "./status";
@@ -113,6 +115,47 @@ describe("isCodexPromptAnswer", () => {
     expect(isCodexPromptAnswer("\x1b")).toBe(true);
     expect(isCodexPromptAnswer("\x1b[B")).toBe(false);
     expect(isCodexPromptAnswer("\t")).toBe(false);
+  });
+});
+
+describe("parseCodexState", () => {
+  it("對應 Codex 0.180 實際送出的狀態", () => {
+    expect(parseCodexState("state=idle:app=codex")).toBe("idle");
+    expect(parseCodexState("state=working:app=codex")).toBe("running");
+    expect(parseCodexState("state=blocked:app=codex:kind=permission")).toBe("needs-input");
+    expect(parseCodexState("state=done:app=codex")).toBe("done");
+    expect(parseCodexState("state=clear")).toBe("off");
+  });
+
+  it("忽略別的程式與不認得的內容", () => {
+    expect(parseCodexState("state=working:app=other")).toBeNull();
+    expect(parseCodexState("state=working")).toBeNull();
+    expect(parseCodexState("state=toString:app=codex")).toBeNull();
+    expect(parseCodexState("")).toBeNull();
+  });
+});
+
+describe("Codex 確認畫面（舊版備援）", () => {
+  it("認得 Codex 的問句", () => {
+    expect(looksLikePermissionPrompt("Would you like to run the following command?")).toBe(true);
+    expect(looksLikePermissionPrompt("Would you like to make the following edits?")).toBe(true);
+    expect(looksLikePermissionPrompt("Would you like to know more?")).toBe(false);
+  });
+});
+
+describe("codexStatusAfterInput", () => {
+  it("switches a completed Codex turn back to running when a prompt is submitted", () => {
+    expect(codexStatusAfterInput("done", "\r")).toBe("running");
+    expect(codexStatusAfterInput("done", "review this\r")).toBe("running");
+  });
+
+  it("keeps the current status until Enter is submitted", () => {
+    expect(codexStatusAfterInput("done", "review this")).toBeNull();
+    expect(codexStatusAfterInput("running", "\r")).toBeNull();
+  });
+
+  it("貼上多行文字還沒送出，不算提交", () => {
+    expect(codexStatusAfterInput("done", "\x1b[200~第一行\r第二行\x1b[201~")).toBeNull();
   });
 });
 

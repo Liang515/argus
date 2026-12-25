@@ -27,8 +27,8 @@ A terminal workspace for coding agents on macOS (and, in preview, Windows). Keep
 |                                 | Claude Code | agy       | Codex                                               |
 | ------------------------------- | ----------- | --------- | --------------------------------------------------- |
 | Start / resume from the tab bar | ✓           | ✓         | ✓                                                   |
-| Running and done lights         | ✓           | ✓         | done on turn completion; no running hook            |
-| Waiting-for-you light           | ✓           | –         | best effort (from screen text)                      |
+| Running and done lights         | ✓           | ✓         | ✓ (tested with 0.180)                               |
+| Waiting-for-you light           | ✓           | –         | ✓ (tested with 0.180)                               |
 | New chat / switch chat buttons  | ✓           | ✓         | ✓ (after first turn)                                |
 | Hand off, then clear chat       | ✓           | ✓         | clear button only (no auto-read prompt in new chat) |
 | Activity panel                  | ✓           | ✓ (steps) | prompt only (on turn completion; no tool steps)     |
@@ -54,7 +54,7 @@ Add your own entries to the agent menu in `~/.argus/agents.json`. Use ⌘K → "
 }
 ```
 
-The command is typed into the tab like any shell command. Claude and `agy` report status as usual. Codex marks the turn done when its notification hook runs (no running hook), and approval prompts are detected on a best-effort basis from screen text. Custom commands that invoke `codex` through the tab's shell wrapper (zsh on macOS, PowerShell on Windows) also receive the temporary `notify` override described above; bypassing the wrapper (for example via a full path or `env`) skips it. Check your model provider's documentation for the exact settings. You can also ask your agent to edit `~/.argus/agents.json` for you.
+The command is typed into the tab like any shell command. Claude and `agy` report status as usual. Recent Codex versions report their own state to the terminal, and the lights follow it. Older versions that don't are handled on a best-effort basis: running after you submit a follow-up prompt, done when the notification hook runs, and approval prompts from screen text. Custom commands that invoke `codex` through the tab's shell wrapper (zsh on macOS, PowerShell on Windows) also receive the temporary `notify` override described above; bypassing the wrapper (for example via a full path or `env`) skips it. Check your model provider's documentation for the exact settings. You can also ask your agent to edit `~/.argus/agents.json` for you.
 
 The interface follows your macOS language: Traditional Chinese or English. To switch it, open ⌘K and search "Language".
 

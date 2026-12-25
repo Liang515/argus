@@ -3,6 +3,7 @@ import {
   activeAfterClose,
   dropIndex,
   hiddenTabIds,
+  insertByProject,
   moveTab,
   overflowAlerts,
   resolveSelect,
@@ -122,6 +123,20 @@ describe("resolveSelect", () => {
     expect(resolveSelect(tabs, "c", { type: "next" })).toBe("a");
     expect(resolveSelect(tabs, "a", { type: "prev" })).toBe("c");
     expect(resolveSelect([], null, { type: "next" })).toBeNull();
+  });
+});
+
+describe("insertByProject", () => {
+  const tab = (id: string, path: string): Tab => ({ id, path });
+  const open = [tab("a", "/x"), tab("b", "/x"), tab("c", "/y")];
+  const ids = (t: Tab[]) => t.map((x) => x.id).join("");
+  it("專案已開著：排在同專案最後一個分頁右邊，不取代舊的", () => {
+    expect(ids(insertByProject(open, tab("n", "/x")))).toBe("abnc");
+    expect(ids(insertByProject(open, tab("n", "/y")))).toBe("abcn");
+  });
+  it("專案還沒開：放最後", () => {
+    expect(ids(insertByProject(open, tab("n", "/z")))).toBe("abcn");
+    expect(ids(insertByProject([], tab("n", "/z")))).toBe("n");
   });
 });
 

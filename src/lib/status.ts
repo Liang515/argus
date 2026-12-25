@@ -17,6 +17,31 @@ export function parseArgusOsc(data: string): { status: ClaudeStatus; agent: Agen
   return { status: status as ClaudeStatus, agent: isAgentId(agent) ? agent : "claude" };
 }
 
+/** Codex（0.180 實測）自己送的狀態 OSC：`ESC ] 7501 ; state=<狀態>:app=codex[:kind=permission] ST`。 */
+export const CODEX_STATE_OSC = 7501;
+
+const CODEX_STATES: ReadonlyMap<string, ClaudeStatus> = new Map([
+  ["idle", "idle"],
+  ["working", "running"],
+  ["blocked", "needs-input"],
+  ["done", "done"],
+  ["clear", "off"],
+]);
+
+/** 解析 OSC 7501；別的程式送的或不認得的狀態回傳 null。clear 不帶 app。 */
+export function parseCodexState(data: string): ClaudeStatus | null {
+  const fields = new Map(
+    data.split(":").map((field): [string, string] => {
+      const eq = field.indexOf("=");
+      return [field.slice(0, eq), field.slice(eq + 1)];
+    }),
+  );
+  const state = fields.get("state") ?? "";
+  const app = fields.get("app");
+  if (app !== "codex" && !(state === "clear" && app === undefined)) return null;
+  return CODEX_STATES.get(state) ?? null;
+}
+
 /**
  * 去掉跳脫序列。Claude 的 TUI 常用游標移動代替空白，所以換成空白再壓縮，
  * 否則「Do you want」可能變成「Doyouwant」。
@@ -31,7 +56,7 @@ export function stripAnsi(text: string): string {
 }
 
 const PERMISSION_PROMPT =
-  /Do you want to (?:proceed|make this edit|create|allow|run|overwrite)|Do you trust the contents of this project|\[y\/N\]|\[Y\/n\]|\(y\/n\)/i;
+  /Do you want to (?:proceed|make this edit|create|allow|run|overwrite)|Would you like to (?:run the following command|make the following edits|grant these permissions)|Do you trust the contents of this project|\[y\/N\]|\[Y\/n\]|\(y\/n\)/i;
 
 /**
  * agy 的權限確認畫面：標題後接選單操作說明（`↑/↓ Navigate`）。agy 沒有「等待確認」的 hook 事件，
@@ -100,6 +125,16 @@ export function isPromptAnswer(data: string): boolean {
 /** Codex／終端機確認提示的回應（Enter、數字選項、y/n、Esc）；上下鍵移動與 Tab 不算。 */
 export function isCodexPromptAnswer(data: string): boolean {
   return isPromptAnswer(data) || /^[yn]$/i.test(data);
+}
+
+/**
+ * 備援（沒有送 OSC 7501 的舊版 Codex）：提交新提示詞時，用鍵盤 Enter 將完成燈切回執行中。
+ * 貼上的多行文字也含 \r，但還沒送出，不算。
+ */
+export function codexStatusAfterInput(status: ClaudeStatus, data: string): ClaudeStatus | null {
+  return status === "done" && data.includes("\r") && !data.startsWith("\x1b[200~")
+    ? "running"
+    : null;
 }
 
 /**

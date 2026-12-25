@@ -19,6 +19,7 @@ import {
   URL_REGEX,
 } from "./filePaths";
 import { DEFAULT_FONT_SIZE } from "./fontSize";
+import { repairAtlasAfterMerge } from "./glyphAtlas";
 import { t } from "./i18n";
 import { pastedPaths } from "./pastePaths";
 import { ShellReadyQueue } from "./pendingInput";
@@ -27,7 +28,9 @@ import { openPath } from "./project";
 import {
   backgroundSessionId,
   type ClaudeStatus,
+  CODEX_STATE_OSC,
   claudeStatusAfterKey,
+  codexStatusAfterInput,
   DECK_OSC,
   isCodexPromptAnswer,
   isPromptAnswer,
@@ -35,6 +38,7 @@ import {
   looksLikeAgyReady,
   looksLikePermissionPrompt,
   parseArgusOsc,
+  parseCodexState,
   stripAnsi,
 } from "./status";
 import { shortcutAction } from "./tabs";
@@ -120,6 +124,8 @@ export class TerminalSession {
   private lastLaunched: AgentId = "claude";
   /** 收過 hook 訊號後就以 hook 為準，不再用文字比對。 */
   private hooksSeen = false;
+  /** Codex 自己回報的最新狀態（OSC 7501）；null 代表沒收過，改用按鍵與畫面文字推測。 */
+  private codexState: ClaudeStatus | null = null;
   /** 目前的「等待確認」是從畫面文字看出來的 agy 確認選單（不是 hook 送的） */
   private agyPromptShown = false;
   private agyTail = "";
@@ -194,6 +200,11 @@ export class TerminalSession {
       return true;
     });
 
+    this.term.parser.registerOscHandler(CODEX_STATE_OSC, (data) => {
+      this.handleCodexState(parseCodexState(data));
+      return true;
+    });
+
     // 終端機裡的程式（例如 Claude Code 選取文字後）請我們寫入剪貼簿；只寫不讀，見 clipboard.ts
     this.term.parser.registerOscHandler(52, (data) => {
       const text = parseOsc52(data);
@@ -225,7 +236,13 @@ export class TerminalSession {
       return true;
     });
     this.term.onData((data) => {
-      if (this.status === "needs-input") {
+      // 舊版 Codex 只有回合完成通知：提交下一個提示詞時立刻把上一輪的綠燈切回執行中。
+      // 會自己回報狀態的版本不用猜。
+      if (this.agent === "codex" && this.codexState === null) {
+        const next = codexStatusAfterInput(this.status, data);
+        if (next) this.setStatus(next, "codex");
+      }
+      if (this.status === "needs-input" && this.codexState === null) {
         if (this.agent === "codex") {
           // Codex 沒有確認完成 hook：回答確認後清掉紅燈，方向鍵移動選項不提早清掉
           if (isCodexPromptAnswer(data)) this.setStatus("off", "codex");
@@ -259,6 +276,9 @@ export class TerminalSession {
     }
     const parsed = parseArgusOsc(data);
     if (parsed) {
+      if (parsed.agent !== "codex") this.codexState = null;
+      // 上一輪的完成通知晚到、Codex 已經在跑下一輪：以 Codex 自己回報的為準
+      else if (this.codexState === "running" || this.codexState === "needs-input") return;
       // 收到 off（例如 Claude SessionEnd 正常結束）代表 agent 已退出，重設 hooksSeen，
       // 同一個分頁之後改開 agy 或 Codex 才不會被擋掉而失去文字備援偵測。
       this.hooksSeen = parsed.status !== "off";
@@ -267,6 +287,15 @@ export class TerminalSession {
       this.agyTail = "";
       this.setStatus(parsed.status, parsed.agent);
     }
+  }
+
+  private handleCodexState(status: ClaudeStatus | null) {
+    if (!status || (status === "off" && this.codexState === null)) return;
+    this.codexState = status === "off" ? null : status;
+    this.hooksSeen = status !== "off";
+    // 答完後一打字 Codex 就回報 idle；和其他 agent 一致，綠燈留到送出下一題
+    if (status === "idle" && this.status === "done" && this.agent === "codex") return;
+    this.setStatus(status, "codex");
   }
 
   /** 第一次掛到 DOM 時才開啟 xterm 與 PTY（需要實際尺寸）。 */
@@ -292,6 +321,9 @@ export class TerminalSession {
         requestAnimationFrame(() => {
           if (!this.disposed) this.fit();
         });
+      });
+      repairAtlasAfterMerge(webgl, () => {
+        if (!this.disposed) this.term.refresh(0, this.term.rows - 1);
       });
       this.term.loadAddon(webgl);
     } catch {
@@ -464,6 +496,7 @@ export class TerminalSession {
    */
   clearStaleStatus() {
     this.hooksSeen = false;
+    this.codexState = null;
     this.setStatus("off", this.agent);
   }
 
@@ -521,8 +554,10 @@ export class TerminalSession {
     const watching = Date.now() < this.resumeWatchUntil;
     // agy 沒有「等待確認」的 hook 事件：agy 在跑時仍要看畫面有沒有跳出確認選單
     const agy = this.hooksSeen && this.agent === "agy";
-    // Codex 沒有等待確認 hook：即使已收過完成通知，也繼續從畫面文字偵測確認提示。
-    const codex = this.agent === "codex" || (!this.hooksSeen && this.lastLaunched === "codex");
+    // 舊版 Codex 沒有等待確認的訊號：即使已收過完成通知，也繼續從畫面文字偵測確認提示。
+    const codex =
+      this.codexState === null &&
+      (this.agent === "codex" || (!this.hooksSeen && this.lastLaunched === "codex"));
     if (this.hooksSeen && !watching && !agy && !codex && this.readyQueue.isReady) {
       this.term.write(bytes);
       return;
