@@ -42,14 +42,13 @@ body,
   pointer-events: none;
 }
 
-.xterm .composition-view.wrapped {
+.xterm .composition-view.cells {
   background: transparent;
-  white-space: pre-wrap;
-  word-break: break-all;
 }
 
-.xterm .composition-view.wrapped .composition-text {
+/* 黑底只墊在字後面，不會蓋掉同一行前面已經輸入的內容 */
+.xterm .composition-cell {
+  position: absolute;
   background: #000;
-  /* 行內底色比行高矮一點，補滿才不會露出底下的方塊游標 */
-  padding-block: 1.5px;
+  white-space: pre;
 }

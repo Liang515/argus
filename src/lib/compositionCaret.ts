@@ -5,13 +5,76 @@ export function caretOffset(selection: number, start: number, length: number): n
   return Math.min(Math.max(selection - start, 0), length);
 }
 
+/** 組字文字換行時的左右邊界（單位：格） */
+export interface InputMargins {
+  /** 換行後從第幾格開始 */
+  indent: number;
+  /** 右邊留幾格不放字 */
+  reserve: number;
+}
+
+/**
+ * 從畫面內容判斷游標所在的輸入框怎麼換行，組字時才能和確定後的位置一致。
+ * lineAt(0) 是游標那一行，lineAt(1) 是上一行，依此類推。
+ *
+ * agent 的輸入框每行都縮排 2 格；右邊留白是實測值（Claude Code 2.1.358 留 2 格，
+ * agy 與 Codex 留 1 格）。Claude 的提示符號後面是不換行空格，不會和 shell 的 `❯ ` 混淆。
+ */
+export function inputMargins(lineAt: (above: number) => string | undefined): InputMargins {
+  for (let above = 0; ; above++) {
+    const line = lineAt(above);
+    if (line === undefined) break;
+    if (/^[❯!]\u00a0/.test(line)) return { indent: 2, reserve: 2 };
+    if (/^[›>] /.test(line)) return { indent: 2, reserve: 1 };
+    // 輸入很長時第一行會捲出輸入框，往上只找得到上框線
+    if (above > 0 && line.startsWith("──")) return { indent: 2, reserve: 2 };
+    if (line.trim() !== "" && !line.startsWith("  ")) break;
+  }
+  return { indent: 0, reserve: 0 };
+}
+
+export interface CellPosition {
+  row: number;
+  col: number;
+}
+
+/** 依每個字的寬度（格數）從 startCol 開始排，放不下就換到下一行的縮排位置。 */
+export function layoutCells(
+  widths: number[],
+  startCol: number,
+  cols: number,
+  { indent, reserve }: InputMargins,
+): CellPosition[] {
+  let row = 0;
+  let col = startCol;
+  return widths.map((width) => {
+    if (col + width > cols - reserve && (row === 0 || col > indent)) {
+      row++;
+      col = indent;
+    }
+    const position = { row, col };
+    col += width;
+    return position;
+  });
+}
+
+/** 字在終端機裡佔幾格；用 xterm 自己的寬度規則，和確定後的畫面一致。 */
+function cellWidth(term: Terminal, char: string): number {
+  const service = (
+    term as unknown as {
+      _core?: { unicodeService?: { getStringCellWidth?: (text: string) => number } };
+    }
+  )._core?.unicodeService;
+  return service?.getStringCellWidth?.(char) ?? (char.charCodeAt(0) >= 0x1100 ? 2 : 1);
+}
+
 /**
  * 補強輸入法組字（還沒按 Enter 確定）時的畫面。只動畫面，不動 xterm 的組字與送字流程。
  * 要在 `term.open()` 之後呼叫。
  *
  * - 游標：xterm 只畫出文字、不畫游標，用左右鍵回頭選字時看不到停在哪個字，這裡補一條直線。
  * - 換行：xterm 把組字文字固定排成一行，超出右邊時隱藏輸入框也跟著變寬，瀏覽器為了露出
- *   輸入框的游標會把整個終端機往左捲。這裡讓文字從下一行開頭接著排，並把輸入框留在畫面內。
+ *   輸入框的游標會把整個終端機往左捲。這裡照終端機的格子逐字排版，並把輸入框留在畫面內。
  */
 export function showCompositionCaret(term: Terminal): () => void {
   const textarea = term.textarea;
@@ -19,81 +82,91 @@ export function showCompositionCaret(term: Terminal): () => void {
   const screen = term.element?.querySelector<HTMLElement>(".xterm-screen");
   if (!textarea || !view || !screen) return () => {};
 
-  // 文字包一層，換行後黑底才只墊在字後面，不會蓋掉同一行前面已經輸入的內容
-  const content = document.createElement("span");
-  content.className = "composition-text";
   const caret = document.createElement("span");
   caret.className = "composition-caret";
   let composing = false;
   let start = 0;
+  let text = "";
 
   const resetLayout = () => {
-    view.classList.remove("wrapped");
-    view.style.marginLeft = view.style.width = view.style.textIndent = "";
+    view.classList.remove("cells");
+    view.style.width = "";
     textarea.style.marginLeft = textarea.style.marginTop = textarea.style.maxWidth = "";
     screen.style.transform = "";
   };
 
   const draw = () => {
-    if (!composing) return;
-    // xterm 每次更新文字都會清空內容，所以要重新包起來
-    if (view.firstChild instanceof Text) {
-      content.replaceChildren(view.firstChild);
-      view.replaceChildren(content, caret);
-    }
-    const text = content.firstChild;
-    if (content.parentNode !== view || !(text instanceof Text) || text.length === 0) return;
+    if (!composing || text === "") return;
+    const buffer = term.buffer.active;
+    const cursorLine = buffer.baseY + buffer.cursorY;
+    const cursorRow = cursorLine - buffer.viewportY;
+    if (cursorRow >= term.rows) return;
+
+    const cellW = screen.clientWidth / term.cols;
+    const cellH = screen.clientHeight / term.rows;
+    const startCol = Math.min(buffer.cursorX, term.cols - 1);
+    const chars = Array.from(text);
+    const widths = chars.map((char) => cellWidth(term, char));
+    const cells = layoutCells(
+      widths,
+      startCol,
+      term.cols,
+      inputMargins((above) =>
+        above > cursorRow ? undefined : buffer.getLine(cursorLine - above)?.translateToString(true),
+      ),
+    );
 
     resetLayout();
-    const left = Number.parseFloat(view.style.left) || 0;
-    const cellHeight = Number.parseFloat(view.style.lineHeight) || view.offsetHeight;
-    const wrapped = left + content.getBoundingClientRect().width > screen.clientWidth;
-    if (wrapped) {
-      // left 由 xterm 控制，用 margin 拉回最左邊，第一行再縮排到原本的位置
-      view.classList.add("wrapped");
-      view.style.marginLeft = `${-left}px`;
-      view.style.width = `${screen.clientWidth}px`;
-      view.style.textIndent = `${left}px`;
-    }
+    view.classList.add("cells");
+    // 和 xterm 算的位置相同；自己設一次，才不會和下面的排版差一次更新
+    view.style.left = textarea.style.left = `${startCol * cellW}px`;
+    view.style.top = textarea.style.top = `${cursorRow * cellH}px`;
 
-    const origin = view.getBoundingClientRect();
-    /** 第 index 個字的左右緣與所在行（相對於組字區） */
-    const charAt = (index: number) => {
-      const range = document.createRange();
-      range.setStart(text, index);
-      range.setEnd(text, index + 1);
-      const rect = range.getBoundingClientRect();
-      return {
-        left: rect.left - origin.left,
-        right: rect.right - origin.left,
-        row: Math.floor((rect.top + rect.height / 2 - origin.top) / cellHeight),
-      };
-    };
+    const spans = chars.map((char, i) => {
+      const span = document.createElement("span");
+      span.className = "composition-cell";
+      span.textContent = char;
+      span.style.left = `${(cells[i].col - startCol) * cellW}px`;
+      span.style.top = `${cells[i].row * cellH}px`;
+      span.style.width = `${widths[i] * cellW}px`;
+      span.style.height = `${cellH}px`;
+      return span;
+    });
+
+    // 選取位置以 UTF-16 計，換算成第幾個字
     const offset = caretOffset(textarea.selectionStart, start, text.length);
-    const char = charAt(Math.max(offset - 1, 0));
-    const x = offset === 0 ? char.left : char.right;
+    const index = Array.from(text.slice(0, offset)).length;
+    const at = cells[Math.max(index - 1, 0)];
+    const x = (at.col + (index === 0 ? 0 : widths[index - 1]) - startCol) * cellW;
     caret.style.left = `${x}px`;
-    caret.style.top = `${char.row * cellHeight}px`;
-    caret.style.height = `${cellHeight}px`;
+    caret.style.top = `${at.row * cellH}px`;
+    caret.style.height = `${cellH}px`;
     caret.style.backgroundColor = term.options.theme?.cursor ?? "currentColor";
-    if (!wrapped) return;
+    view.replaceChildren(...spans, caret);
 
+    const last = cells[cells.length - 1];
+    if (last.row === 0) {
+      // 字都是絕對定位，寬度要自己給；xterm 會讓輸入框跟著這個寬度
+      const width = (last.col + widths[widths.length - 1] - startCol) * cellW;
+      view.style.width = textarea.style.width = `${width}px`;
+      return;
+    }
     // 選字窗跟著輸入框走，所以縮成 1px 放在游標的位置
     textarea.style.maxWidth = "1px";
-    textarea.style.marginLeft = `${Math.min(x, screen.clientWidth - 1) - left}px`;
-    textarea.style.marginTop = `${char.row * cellHeight}px`;
+    textarea.style.marginLeft = `${Math.min(x, screen.clientWidth - 1 - startCol * cellW)}px`;
+    textarea.style.marginTop = `${at.row * cellH}px`;
     // 換行後超出底部就整個畫面往上移，字才不會被切掉
-    const bottom =
-      (Number.parseFloat(view.style.top) || 0) + (charAt(text.length - 1).row + 1) * cellHeight;
-    const hidden = bottom - screen.clientHeight;
-    if (hidden > 0) screen.style.transform = `translateY(${-hidden}px)`;
+    const hidden = cursorRow + last.row + 1 - term.rows;
+    if (hidden > 0) screen.style.transform = `translateY(${-hidden * cellH}px)`;
   };
   const onStart = () => {
     composing = true;
+    text = "";
     // 和 xterm 一樣，組字從輸入框現有內容的尾端開始
     start = textarea.value.length;
   };
-  const onUpdate = () => {
+  const onUpdate = (e: CompositionEvent) => {
+    text = e.data;
     // 先排好版，瀏覽器才不會為了露出輸入框的游標而捲動畫面
     draw();
     // 事件發生時輸入框的內容與游標還沒更新，等這一輪處理完再畫一次游標
@@ -101,6 +174,7 @@ export function showCompositionCaret(term: Terminal): () => void {
   };
   const onEnd = () => {
     composing = false;
+    text = "";
     view.replaceChildren();
     resetLayout();
   };
@@ -110,11 +184,14 @@ export function showCompositionCaret(term: Terminal): () => void {
   textarea.addEventListener("compositionend", onEnd);
   // 只移動游標、文字沒變時不一定有 compositionupdate
   document.addEventListener("selectionchange", draw);
+  // 接著打下一段時，上一段可能還沒顯示完；終端機游標移動或改寬度後要重排
+  const rendered = term.onRender(draw);
   return () => {
     textarea.removeEventListener("compositionstart", onStart);
     textarea.removeEventListener("compositionupdate", onUpdate);
     textarea.removeEventListener("compositionend", onEnd);
     document.removeEventListener("selectionchange", draw);
+    rendered.dispose();
     onEnd();
   };
 }
