@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Old
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-25
+
 ### Fixed
 
 - **Wrapped text out of line while composing with an input method**: text you hadn't confirmed yet wrapped to the far left edge and at a different point than the agent's input box. It now lines up with the rest of your input and stays where it is when you confirm it.
