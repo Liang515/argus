@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Old
 
 ## [Unreleased]
 
+## [0.1.56] - 2026-12-25
+
 ### Changed
 
 - **`+` always opens a new tab**: choosing a project that is already open now adds another tab next to its existing ones, instead of jumping back to the old tab. Picking a project from the `⌘K` or `⌘J` list still switches to its open tab.
