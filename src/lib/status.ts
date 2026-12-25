@@ -137,6 +137,16 @@ export function looksLikeAgyReady(plainText: string): boolean {
   return false;
 }
 
+/** agy（1.6.4 實測）被 Esc 或 Ctrl+C 中斷時印的訊息；中斷不會觸發 Stop hook，只能看畫面。 */
+export function looksLikeAgyInterrupted(plainText: string): boolean {
+  return /⎿\s*Interrupted\b/.test(plainText);
+}
+
+/** 會中斷 agent 這一輪的按鍵：Esc、Ctrl+C。 */
+export function isInterruptKey(data: string): boolean {
+  return data === "\x1b" || data === "\x03";
+}
+
 /** 使用者在確認選單裡做了選擇（Enter、數字選項、Esc 取消）；上下鍵移動、Tab 修改指令不算。 */
 export function isPromptAnswer(data: string): boolean {
   return data.includes("\r") || /^[1-9]$/.test(data) || data === "\x1b";

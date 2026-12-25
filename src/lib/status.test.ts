@@ -6,8 +6,10 @@ import {
   claudeStatusAfterKey,
   codexStatusAfterInput,
   isCodexPromptAnswer,
+  isInterruptKey,
   isPromptAnswer,
   keepsBackground,
+  looksLikeAgyInterrupted,
   looksLikeAgyPermissionPrompt,
   looksLikeAgyReady,
   looksLikePermissionPrompt,
@@ -78,6 +80,23 @@ describe("looksLikeAgyPermissionPrompt", () => {
   it("一般輸出、模型回覆不誤判", () => {
     expect(looksLikeAgyPermissionPrompt("● Ran (echo argus-probe) (ctrl+o to expand)")).toBe(false);
     expect(looksLikeAgyPermissionPrompt("↑/↓ Navigate · enter Confirm")).toBe(false);
+  });
+});
+
+describe("looksLikeAgyInterrupted", () => {
+  it("辨識 agy 被中斷的訊息（擷取自 agy 1.6.4）", () => {
+    const raw = "\x1b[2m  ⎿  \x1b[mInterrupted · What should Antigravity CLI do instead?\r\n";
+    expect(looksLikeAgyInterrupted(stripAnsi(raw))).toBe(true);
+  });
+  it("回覆裡提到 Interrupted 不算", () => {
+    expect(looksLikeAgyInterrupted("The build was Interrupted · retry")).toBe(false);
+  });
+});
+
+describe("isInterruptKey", () => {
+  it("只有 Esc 和 Ctrl+C，方向鍵不算", () => {
+    expect(["\x1b", "\x03"].every(isInterruptKey)).toBe(true);
+    expect(["\x1b[A", "\r", "c"].some(isInterruptKey)).toBe(false);
   });
 });
 

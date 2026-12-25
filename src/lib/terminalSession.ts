@@ -34,7 +34,9 @@ import {
   codexStatusAfterInput,
   DECK_OSC,
   isCodexPromptAnswer,
+  isInterruptKey,
   isPromptAnswer,
+  looksLikeAgyInterrupted,
   looksLikeAgyPermissionPrompt,
   looksLikeAgyReady,
   looksLikePermissionPrompt,
@@ -56,6 +58,9 @@ const ATTACH_RETRY_MS = 200;
 const FALLBACK_TAIL = 1000;
 /** agy 確認畫面的標題和選單之間隔著整段指令，保留長一點。 */
 const AGY_PROMPT_TAIL = 4000;
+
+/** 按下中斷鍵後，多久內出現的中斷訊息才算數（agy 實測約 0.1 秒內印出）。 */
+const AGY_INTERRUPT_MS = 5000;
 
 const ACTIVITY_TAG = "argus-activity;";
 
@@ -131,6 +136,8 @@ export class TerminalSession {
   /** 目前的「等待確認」是從畫面文字看出來的 agy 確認選單（不是 hook 送的） */
   private agyPromptShown = false;
   private agyTail = "";
+  /** 在這個時間之前，留意 agy 的中斷訊息（使用者剛按了 Esc 或 Ctrl+C） */
+  private agyInterruptUntil = 0;
   private readonly decoder = new TextDecoder();
   private tail = "";
   /** shell 印出 prompt 就緒前先排隊，避免指令在 ZLE 啟動前被 kernel echo 成多餘一行與反白 %。 */
@@ -257,6 +264,11 @@ export class TerminalSession {
       }
       // 回答了 agy 的確認就回到執行中，不必等指令跑完的 hook
       if (this.agyPromptShown && isPromptAnswer(data)) this.setStatus("running", "agy");
+      if (this.agent === "agy" && isInterruptKey(data)) {
+        // 從按鍵之後的輸出開始看，畫面上先前的中斷訊息不算
+        this.agyTail = "";
+        this.agyInterruptUntil = Date.now() + AGY_INTERRUPT_MS;
+      }
       if (this.running) this.send(data);
       else if (data === "\r") void this.start();
     });
@@ -287,6 +299,7 @@ export class TerminalSession {
       // 有 hook 事件代表 Claude 已經在這個分頁跑起來了，不必再等「背景執行中」的訊息
       this.resumeWatchUntil = 0;
       this.agyTail = "";
+      if (parsed.status !== "running") this.agyInterruptUntil = 0;
       this.setStatus(parsed.status, parsed.agent);
     }
   }
@@ -594,11 +607,15 @@ export class TerminalSession {
     }
   }
 
-  /** agy 執行中跳出權限確認時亮紅燈（hook 不會通知）。 */
+  /** agy 執行中跳出權限確認時亮紅燈、被使用者中斷時亮綠燈（hook 都不會通知）。 */
   private watchAgyPrompt(chunk: string) {
     if (this.agent !== "agy" || this.status !== "running") return;
     this.agyTail = (this.agyTail + chunk).slice(-AGY_PROMPT_TAIL);
-    if (looksLikeAgyPermissionPrompt(this.agyTail)) {
+    if (Date.now() < this.agyInterruptUntil && looksLikeAgyInterrupted(this.agyTail)) {
+      this.agyTail = "";
+      this.agyInterruptUntil = 0;
+      this.setStatus("done", "agy");
+    } else if (looksLikeAgyPermissionPrompt(this.agyTail)) {
       this.agyTail = "";
       this.setStatus("needs-input", "agy");
       this.agyPromptShown = true;

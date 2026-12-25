@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Old
 ### Fixed
 
 - **Wrapped text out of line while composing with an input method**: text you hadn't confirmed yet wrapped to the far left edge and at a different point than the agent's input box. It now lines up with the rest of your input and stays where it is when you confirm it.
+- **Light stuck on yellow after interrupting agy**: pressing `Esc` or `Ctrl+C` to stop agy left the tab showing "running". It now turns green, since agy is waiting for your next message.
 
 ## [0.2.2] - 2026-12-25
 
