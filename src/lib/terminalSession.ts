@@ -9,6 +9,7 @@ import { type ILink, type ITheme, Terminal } from "@xterm/xterm";
 import { type ActivityEvent, parseActivity } from "./activity";
 import type { AgentId } from "./agents";
 import { parseOsc52 } from "./clipboard";
+import { isMetaWhileComposing, showCompositionCaret } from "./compositionCaret";
 import { handleEditKeyEvent } from "./editKeys";
 import {
   findPathCandidates,
@@ -113,6 +114,7 @@ export class TerminalSession {
   private opening = false;
   /** 開啟前就被要求 focus（切到這個分頁），開好後補上 */
   private focusOnOpen = false;
+  private removeCompositionCaret = () => {};
   private running = false;
   private disposed = false;
   private status: ClaudeStatus = "off";
@@ -233,7 +235,7 @@ export class TerminalSession {
         this.term.hasSelection(),
       );
       if (!passThrough) return false;
-      return true;
+      return !isMetaWhileComposing(e);
     });
     this.term.onData((data) => {
       // 舊版 Codex 只有回合完成通知：提交下一個提示詞時立刻把上一輪的綠燈切回執行中。
@@ -310,6 +312,7 @@ export class TerminalSession {
     if (this.disposed) return;
     this.opened = true;
     this.term.open(this.element);
+    this.removeCompositionCaret = showCompositionCaret(this.term);
     try {
       const webgl = new WebglAddon();
       // GPU 掉了（睡眠、開發版熱更新）就退回 DOM renderer；兩者字寬不同，要重量欄數，
@@ -486,6 +489,7 @@ export class TerminalSession {
     this.running = false;
     this.readyQueue.reset();
     void invoke("pty_kill", { id: this.id }).catch(() => {});
+    this.removeCompositionCaret();
     this.term.dispose();
     this.element.remove();
   }

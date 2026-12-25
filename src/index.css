@@ -34,3 +34,22 @@ body,
 .xterm {
   height: 100%;
 }
+
+/* 輸入法組字中的游標與換行（見 compositionCaret.ts） */
+.xterm .composition-caret {
+  position: absolute;
+  width: 2px;
+  pointer-events: none;
+}
+
+.xterm .composition-view.wrapped {
+  background: transparent;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.xterm .composition-view.wrapped .composition-text {
+  background: #000;
+  /* 行內底色比行高矮一點，補滿才不會露出底下的方塊游標 */
+  padding-block: 1.5px;
+}

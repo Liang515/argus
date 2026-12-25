@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Old
 
 ## [Unreleased]
 
+### Fixed
+
+- **No cursor while composing with an input method**: with Zhuyin and similar input methods, moving back with the arrow keys to pick another character gave no sign of where you were. A cursor now shows your position in the text you haven't confirmed yet.
+- **Screen sliding sideways while composing a long line**: text you hadn't confirmed yet ran past the right edge and dragged the whole terminal with it. It now wraps to the next line.
+- **Text entered twice after pressing `⌘` while composing**: pressing `⌘` before confirming the text, for example to take a screenshot with `⌘⇧4`, sent it once right away and again when you confirmed it.
+
 ## [0.2.1] - 2026-12-25
 
 ### Fixed
