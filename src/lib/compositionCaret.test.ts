@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { caretOffset, inputMargins, isMetaWhileComposing, layoutCells } from "./compositionCaret";
+import {
+  caretOffset,
+  inputMargins,
+  isMetaWhileComposing,
+  layoutCells,
+  rowsToPushUp,
+} from "./compositionCaret";
 
 describe("caretOffset", () => {
   it("扣掉輸入框裡先前送出的文字，算出在組字文字裡的位置", () => {
@@ -75,5 +81,18 @@ describe("layoutCells", () => {
   it("極窄時不會無限換行", () => {
     const cells = layoutCells(wide(3), 2, 3, { indent: 2, reserve: 2 });
     expect(cells.map((c) => c.row)).toEqual([1, 2, 3]);
+  });
+});
+
+describe("rowsToPushUp", () => {
+  it("底下有空白行就先用，不夠才往上移", () => {
+    expect(rowsToPushUp(5, 1, 10)).toBe(0);
+    expect(rowsToPushUp(8, 1, 10)).toBe(0);
+    expect(rowsToPushUp(8, 2, 10)).toBe(1);
+  });
+
+  it("內容已經到底部時，多幾行就移幾行", () => {
+    expect(rowsToPushUp(9, 2, 10)).toBe(2);
+    expect(rowsToPushUp(9, 0, 10)).toBe(0);
   });
 });

@@ -42,13 +42,33 @@ body,
   pointer-events: none;
 }
 
+/* xterm 固定用黑底白字，改成跟著配色，淺色配色才看得見 */
 .xterm .composition-view.cells {
   background: transparent;
+  color: var(--color-deck-text);
 }
 
-/* 黑底只墊在字後面，不會蓋掉同一行前面已經輸入的內容 */
+/* 底色只墊在字後面，不會蓋掉同一行前面已經輸入的內容；淡底線代表還沒確定 */
 .xterm .composition-cell {
   position: absolute;
-  background: #000;
+  background: var(--color-deck-bg);
+  box-shadow: inset 0 -1px color-mix(in srgb, currentColor 50%, transparent);
   white-space: pre;
+}
+
+/* 換出來的新行，以及移到新行底下的框線與狀態列（裡面放畫面複本） */
+.xterm .composition-mask {
+  position: absolute;
+  overflow: hidden;
+  background: var(--color-deck-bg);
+}
+
+.xterm .composition-mask canvas {
+  position: absolute;
+  left: 0;
+}
+
+/* 剛確定的字，等 agent 畫出來才收掉 */
+.xterm .composition-view.held {
+  display: block;
 }

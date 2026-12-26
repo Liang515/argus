@@ -58,6 +58,17 @@ export function layoutCells(
   });
 }
 
+/**
+ * 組字多出 added 行、下方內容跟著往下移時，整個畫面要往上移幾行才放得下。
+ * lastUsed 是畫面上最後一行有內容的位置；底下的空白行先拿來用。
+ */
+export function rowsToPushUp(lastUsed: number, added: number, rows: number): number {
+  return Math.max(0, lastUsed + added + 1 - rows);
+}
+
+/** 確定組字後，agent 最慢多久會把字畫出來；超過就不再等。 */
+const HOLD_MS = 250;
+
 /** 字在終端機裡佔幾格；用 xterm 自己的寬度規則，和確定後的畫面一致。 */
 function cellWidth(term: Terminal, char: string): number {
   const service = (
@@ -75,6 +86,8 @@ function cellWidth(term: Terminal, char: string): number {
  * - 游標：xterm 只畫出文字、不畫游標，用左右鍵回頭選字時看不到停在哪個字，這裡補一條直線。
  * - 換行：xterm 把組字文字固定排成一行，超出右邊時隱藏輸入框也跟著變寬，瀏覽器為了露出
  *   輸入框的游標會把整個終端機往左捲。這裡照終端機的格子逐字排版，並把輸入框留在畫面內。
+ * - 推開下方內容：agent 收到字之前不會加高輸入框，換出來的新行會壓在框線與狀態列上。這裡把
+ *   游標下方的畫面複製一份、往下移，和確定後的樣子一致；不必認得各家輸入框的長相。
  */
 export function showCompositionCaret(term: Terminal): () => void {
   const textarea = term.textarea;
@@ -87,6 +100,35 @@ export function showCompositionCaret(term: Terminal): () => void {
   let composing = false;
   let start = 0;
   let text = "";
+
+  // 終端機畫面的複本。WebGL 畫布只有剛畫完那一刻讀得到內容，所以每次重畫後就複製一份
+  const frame = document.createElement("canvas");
+  let frameReady = false;
+  const copyFrame = () => {
+    // 連結底線等其他圖層的 canvas 都有 class，只有 WebGL 畫布沒有；退回 DOM renderer 時找不到
+    const source = screen.querySelector<HTMLCanvasElement>(":scope > canvas:not([class])");
+    const context = source && frame.getContext("2d");
+    frameReady = false;
+    if (!source || !context || source.width === 0) return;
+    // 指定尺寸會順便清空
+    frame.width = source.width;
+    frame.height = source.height;
+    frame.style.width = `${source.clientWidth}px`;
+    frame.style.height = `${source.clientHeight}px`;
+    context.drawImage(source, 0, 0);
+    frameReady = true;
+  };
+
+  // 換行的組字確定後，先留著畫面等 agent 畫出來，下方內容才不會縮回去又被推開
+  let held: { x: number; y: number; timer: number } | undefined;
+  const release = () => {
+    if (!held) return;
+    window.clearTimeout(held.timer);
+    held = undefined;
+    view.classList.remove("held");
+    view.replaceChildren();
+    resetLayout();
+  };
 
   const resetLayout = () => {
     view.classList.remove("cells");
@@ -142,9 +184,41 @@ export function showCompositionCaret(term: Terminal): () => void {
     caret.style.top = `${at.row * cellH}px`;
     caret.style.height = `${cellH}px`;
     caret.style.backgroundColor = term.options.theme?.cursor ?? "currentColor";
-    view.replaceChildren(...spans, caret);
 
     const last = cells[cells.length - 1];
+    // 換出來的新行整行蓋住；第一行有已輸入的字，不能蓋
+    const masks = Array.from({ length: last.row }, (_, i) => {
+      const mask = document.createElement("span");
+      mask.className = "composition-mask";
+      mask.style.left = `${-startCol * cellW}px`;
+      mask.style.top = `${(i + 1) * cellH}px`;
+      mask.style.width = `${screen.clientWidth}px`;
+      mask.style.height = `${cellH}px`;
+      return mask;
+    });
+    // 游標下方原有的內容（框線、狀態列）移到新行底下
+    let lastUsed = cursorRow;
+    if (last.row > 0 && frameReady) {
+      for (let row = term.rows - 1; row > cursorRow; row--) {
+        if (buffer.getLine(buffer.viewportY + row)?.translateToString(true)) {
+          lastUsed = row;
+          break;
+        }
+      }
+    }
+    if (lastUsed > cursorRow) {
+      const below = document.createElement("span");
+      below.className = "composition-mask";
+      below.style.left = `${-startCol * cellW}px`;
+      below.style.top = `${(last.row + 1) * cellH}px`;
+      below.style.width = `${screen.clientWidth}px`;
+      below.style.height = `${(lastUsed - cursorRow) * cellH}px`;
+      frame.style.top = `${-(cursorRow + 1) * cellH}px`;
+      below.append(frame);
+      masks.push(below);
+    }
+    view.replaceChildren(...masks, ...spans, caret);
+
     if (last.row === 0) {
       // 字都是絕對定位，寬度要自己給；xterm 會讓輸入框跟著這個寬度
       const width = (last.col + widths[widths.length - 1] - startCol) * cellW;
@@ -155,28 +229,53 @@ export function showCompositionCaret(term: Terminal): () => void {
     textarea.style.maxWidth = "1px";
     textarea.style.marginLeft = `${Math.min(x, screen.clientWidth - 1 - startCol * cellW)}px`;
     textarea.style.marginTop = `${at.row * cellH}px`;
-    // 換行後超出底部就整個畫面往上移，字才不會被切掉
-    const hidden = cursorRow + last.row + 1 - term.rows;
-    if (hidden > 0) screen.style.transform = `translateY(${-hidden * cellH}px)`;
+    // 底下放不下就整個畫面往上移，字和下方內容才不會被切掉
+    const up = rowsToPushUp(lastUsed, last.row, term.rows);
+    if (up > 0) screen.style.transform = `translateY(${-up * cellH}px)`;
   };
   const onStart = () => {
+    release();
     composing = true;
+    // 重畫一次，才有畫面可以複製
+    term.refresh(0, term.rows - 1);
     text = "";
     // 和 xterm 一樣，組字從輸入框現有內容的尾端開始
     start = textarea.value.length;
   };
   const onUpdate = (e: CompositionEvent) => {
     text = e.data;
+    // 字全刪光但還沒結束組字：沒有字可排，要把往上移的畫面放回原位
+    if (text === "") {
+      view.replaceChildren();
+      resetLayout();
+      return;
+    }
     // 先排好版，瀏覽器才不會為了露出輸入框的游標而捲動畫面
     draw();
     // 事件發生時輸入框的內容與游標還沒更新，等這一輪處理完再畫一次游標
     window.setTimeout(draw, 0);
   };
-  const onEnd = () => {
+  const onEnd = (e?: CompositionEvent) => {
     composing = false;
     text = "";
+    frameReady = false;
+    if (e?.data && view.querySelector(".composition-mask")) {
+      const { cursorX: x, cursorY: y } = term.buffer.active;
+      held = { x, y, timer: window.setTimeout(release, HOLD_MS) };
+      view.classList.add("held");
+      return;
+    }
     view.replaceChildren();
     resetLayout();
+  };
+  const onRender = () => {
+    if (held) {
+      const { cursorX, cursorY } = term.buffer.active;
+      if (cursorX !== held.x || cursorY !== held.y) release();
+    }
+    if (!composing) return;
+    copyFrame();
+    draw();
   };
 
   textarea.addEventListener("compositionstart", onStart);
@@ -185,13 +284,14 @@ export function showCompositionCaret(term: Terminal): () => void {
   // 只移動游標、文字沒變時不一定有 compositionupdate
   document.addEventListener("selectionchange", draw);
   // 接著打下一段時，上一段可能還沒顯示完；終端機游標移動或改寬度後要重排
-  const rendered = term.onRender(draw);
+  const rendered = term.onRender(onRender);
   return () => {
     textarea.removeEventListener("compositionstart", onStart);
     textarea.removeEventListener("compositionupdate", onUpdate);
     textarea.removeEventListener("compositionend", onEnd);
     document.removeEventListener("selectionchange", draw);
     rendered.dispose();
+    release();
     onEnd();
   };
 }
