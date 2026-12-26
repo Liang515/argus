@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Old
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-26
+
 ### Fixed
 
 - **Input box border showing through while composing with an input method**: when text you hadn't confirmed yet wrapped onto a new line, it sat on a black patch on top of the input box's border. The border and status line now move down to make room, just as they do once you confirm. The text also follows your color theme (it's readable on light themes too), and a faint underline marks what isn't confirmed yet.
