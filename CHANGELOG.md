@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Old
 
 ## [Unreleased]
 
+### Changed
+
+- **Clearer shortcut help for closing a tab**: it now says Argus asks first if an agent or program is open.
+
+### Fixed
+
+- **Pasting and dropping files on Windows**: pasting files copied in File Explorer now inserts their full paths, as on macOS. Dropped files no longer get macOS-style escaping, which broke Windows paths; paths with spaces or special characters are quoted for PowerShell instead.
+
 ## [0.2.7] - 2026-12-27
 
 ### Changed

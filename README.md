@@ -73,7 +73,7 @@ brew install --cask liang515/tap/argus
 
 Download the latest `Argus_*_x64-setup.exe` from [Releases](https://github.com/Liang515/argus/releases) and run it. The installer isn't code-signed yet, so Windows may say "Windows protected your PC": click **More info** → **Run anyway**.
 
-The Windows version runs PowerShell (PowerShell 7 if installed) in each tab and uses Ctrl+Shift shortcuts like Windows Terminal: Ctrl+Shift+T new tab, Ctrl+Shift+K switcher, Ctrl+Shift+J recent work, Ctrl+Tab next tab, Ctrl+1–9 jump to a tab, Ctrl+Shift+C / Ctrl+V copy and paste, Ctrl+click to open a path. Press Ctrl+Shift+/ for all of them.
+The Windows version runs PowerShell (PowerShell 7 if installed) in each tab and uses Ctrl+Shift shortcuts like Windows Terminal: Ctrl+Shift+T new tab, Ctrl+Shift+K switcher, Ctrl+Shift+J recent work, Ctrl+Tab next tab, Ctrl+1–9 jump to a tab, Ctrl+Shift+C / Ctrl+V copy and paste, Ctrl+click to open a path. Pasting files copied in File Explorer, or dropping them on the window, inserts their full paths. Press Ctrl+Shift+/ for all of them.
 
 Status lights, the Activity panel and Recent work work as on macOS: when you run `claude`, `agy` or `codex` in an Argus tab, their hooks report back to Argus through `argus.exe`. The "match Terminal" theme is macOS only.
 

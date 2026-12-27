@@ -226,7 +226,7 @@ export class TerminalSession {
       return true;
     });
 
-    // 比 xterm 先收到 paste：剪貼簿裡是 Finder 複製的檔案時改貼完整路徑（WebView 只給檔名）
+    // 比 xterm 先收到 paste：剪貼簿裡是 Finder／檔案總管複製的檔案時改貼完整路徑（WebView 只給檔名）
     this.element.addEventListener("paste", (e) => this.handlePaste(e), true);
 
     this.term.attachCustomKeyEventHandler((e) => {
@@ -436,9 +436,10 @@ export class TerminalSession {
   /**
    * Finder 複製檔案時，剪貼簿的文字只有檔名，圖片則是檔案圖示；改貼完整路徑，
    * agent（Claude Code）才讀得到真正的檔案。沒有檔案時照常貼文字。
+   * Windows 檔案總管複製的檔案連檔名文字都沒有；只有剪貼簿含檔案時才接手，貼文字仍由 xterm 處理。
    */
   private handlePaste(e: ClipboardEvent) {
-    if (!isMac) return;
+    if (!isMac && !e.clipboardData?.types.includes("Files")) return;
     const text = e.clipboardData?.getData("text/plain") ?? "";
     e.preventDefault();
     e.stopImmediatePropagation();
