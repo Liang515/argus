@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AgentId } from "./agents";
 import {
+  addReviewMark,
   currentReviewTarget,
   excludeSourceTab,
   existingTabReviewAction,
@@ -14,8 +15,11 @@ import {
   reviewLaunchAgents,
   reviewLaunchAgentsForReply,
   reviewLaunchCommand,
+  reviewMarkText,
   reviewMenuTabs,
   reviewPrompt,
+  reviewSourceExcerpt,
+  reviewTime,
 } from "./review";
 import type { ClaudeStatus } from "./status";
 import type { Tab } from "./tabs";
@@ -297,7 +301,12 @@ describe("reviewLaunchCommand", () => {
 });
 
 describe("pendingReviewStep", () => {
-  const pending = { prompt: "p", agent: "agy" as const, expiresAt: 1000 + PENDING_REVIEW_TTL_MS };
+  const pending = {
+    replyId: "r1",
+    prompt: "p",
+    agent: "agy" as const,
+    expiresAt: 1000 + PENDING_REVIEW_TTL_MS,
+  };
 
   it("啟動中（燈號 off 或執行中）先等，目標 agent 亮待命燈才填入", () => {
     expect(pendingReviewStep(pending, "off", "claude", 1000)).toBe("wait");
@@ -320,6 +329,72 @@ describe("reviewPrompt", () => {
     const p2 = reviewPrompt("C:\\Users\\Alice Smith\\Temp\\review-1.md");
     expect(p2).toContain('"C:\\Users\\Alice Smith\\Temp\\review-1.md"');
     expect(p2).not.toMatch(/[\r\n]/);
+  });
+});
+
+describe("送審指令的出處", () => {
+  const source = (text: string) => ({ agent: "claude", at: Date.now(), text });
+
+  it("帶上 agent、時間與開頭摘錄，路徑仍完整", () => {
+    const at = new Date();
+    const prompt = reviewPrompt("/tmp/review-1.md", { ...source("## 結論\n先修登入"), at: +at });
+    expect(prompt).toContain("Claude");
+    expect(prompt).toContain(reviewTime(+at, +at));
+    expect(prompt).toContain("結論 先修登入");
+    expect(prompt).toContain("/tmp/review-1.md");
+    expect(prompt).not.toMatch(/[\r\n]/);
+  });
+
+  it("摘錄去掉各種引號與控制字元，並限制長度", () => {
+    expect(reviewSourceExcerpt("it’s \"a\" ‘b’ “c” 'd' \u001b[31m\te\u0003")).toBe(
+      "its a b c d [31m e",
+    );
+    expect(reviewSourceExcerpt("字".repeat(100))).toBe(`${"字".repeat(24)}…`);
+  });
+
+  it("回覆裡的彎引號不會讓文字跳出 PowerShell 的單引號字串", () => {
+    const cmd = reviewLaunchCommand("codex", "C:\\t\\r.md", true, source("’; calc; ‘ \" '; calc"));
+    expect(cmd.slice("codex '".length, -1)).not.toMatch(/["'\u2018-\u201f]/);
+  });
+
+  it("Windows 啟動 Codex 時，摘錄不含 cmd.exe 會解讀的符號", () => {
+    const cmd = reviewLaunchCommand(
+      "codex",
+      "C:\\t\\r.md",
+      true,
+      source("A&calc&B|c<d>e^f%PATH%!x!"),
+    );
+    expect(cmd).toContain("A calc B c d e f PATH x");
+    expect(cmd).not.toMatch(/[&|<>^%!]/);
+  });
+
+  it("摘錄裡的 {path} 與 $& 照原樣保留", () => {
+    const prompt = reviewPrompt("/tmp/r.md", source("{path} $& {time}"));
+    expect(prompt).toContain("{path} $& {time}");
+    expect(prompt.endsWith("/tmp/r.md")).toBe(true);
+  });
+});
+
+describe("已送審標記", () => {
+  const now = new Date(2026, 11, 27, 22, 18).getTime();
+  const mark = { tabId: "t2", agent: "agy" as AgentId, at: now };
+
+  it("最近一次排在最前面，不影響其他回覆", () => {
+    const later = { ...mark, tabId: "t3" };
+    const marks = addReviewMark(addReviewMark({ x: [mark] }, "r", mark), "r", later);
+    expect(marks).toEqual({ x: [mark], r: [later, mark] });
+  });
+
+  it("用分頁目前的名稱；分頁關掉後不會指到別的分頁", () => {
+    expect(reviewMarkText(mark, { t2: "argus ③" }, now)).toContain("argus ③");
+    const closed = reviewMarkText(mark, { t1: "argus" }, now);
+    expect(closed).not.toContain("argus");
+    expect(closed).toContain("22:18");
+  });
+
+  it("不是今天就加上日期", () => {
+    expect(reviewTime(now, now)).toBe("22:18");
+    expect(reviewTime(now, now + 24 * 3600 * 1000)).toBe("12/27 22:18");
   });
 });
 

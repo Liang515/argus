@@ -8,9 +8,12 @@ import { nextOpenReply, type Reply, replyExcerpt } from "../lib/replies";
 import {
   isSameAgentAsReply,
   type ReviewDestination,
+  type ReviewMark,
+  type ReviewMarks,
   type ReviewTarget,
   reviewErrorText,
   reviewLaunchAgentsForReply,
+  reviewMarkText,
   reviewMenuTabs,
 } from "../lib/review";
 import { MarkdownView } from "./MarkdownView";
@@ -33,6 +36,8 @@ export function ReplyPanel({
   reviewCurrent,
   reviewNewAgents,
   onSendReview,
+  reviewMarks,
+  tabLabels,
 }: {
   path: string;
   /** 有新回覆時會變，重新讀檔 */
@@ -45,6 +50,10 @@ export function ReplyPanel({
   /** 能開新分頁來審查的 agent（有安裝且可啟動審查） */
   reviewNewAgents: AgentId[];
   onSendReview: (reply: Reply, dest: ReviewDestination) => Promise<void>;
+  /** 各則回覆送去審查的紀錄 */
+  reviewMarks: ReviewMarks;
+  /** 分頁 id → 目前的分頁名稱 */
+  tabLabels: Record<string, string>;
 }) {
   // undefined：載入中
   const [replies, setReplies] = useState<Reply[] | undefined>(undefined);
@@ -115,6 +124,7 @@ export function ReplyPanel({
               {!expanded && (
                 <span className="mt-0.5 line-clamp-2 text-deck-text">{excerpts[r.id]}</span>
               )}
+              <ReviewSentNote marks={reviewMarks[r.id]} labels={tabLabels} now={now} />
             </button>
             {expanded && (
               <div className="min-w-0 border-t border-deck-border/60 px-2.5 py-2 select-text">
@@ -293,6 +303,25 @@ function ReviewMenuButton({
         </div>
       )}
     </div>
+  );
+}
+
+/** 「已送審 → 分頁」小字：收合時也看得到；送過幾次時顯示最近一次，全部列在 tooltip。 */
+function ReviewSentNote({
+  marks,
+  labels,
+  now,
+}: {
+  marks?: ReviewMark[];
+  labels: Record<string, string>;
+  now: number;
+}) {
+  if (!marks?.length) return null;
+  const lines = marks.map((mark) => reviewMarkText(mark, labels, now));
+  return (
+    <span title={lines.join("\n")} className="mt-0.5 block truncate text-[11px] text-deck-muted">
+      {lines[0]}
+    </span>
   );
 }
 

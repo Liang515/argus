@@ -6,6 +6,8 @@
 export interface PendingCommand {
   text: string;
   submit: boolean;
+  /** 真的寫進終端機後呼叫；shell 已結束或啟動失敗而沒送出時不會呼叫 */
+  onSent?: () => void;
 }
 
 /** 收到可見輸出後等待多久沒有後續輸出，才視為 prompt 已印完並進入行編輯器。 */

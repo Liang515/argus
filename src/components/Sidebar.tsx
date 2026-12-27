@@ -24,7 +24,7 @@ import {
   type ProjectDoc,
 } from "../lib/project";
 import type { Reply } from "../lib/replies";
-import type { ReviewDestination, ReviewTarget } from "../lib/review";
+import type { ReviewDestination, ReviewMarks, ReviewTarget } from "../lib/review";
 import { clampSidebarWidth } from "../lib/sidebar";
 import type { ClaudeStatus } from "../lib/status";
 import type { Tab } from "../lib/tabs";
@@ -58,6 +58,10 @@ interface Props {
   /** 能開新分頁來審查的 agent */
   reviewNewAgents: AgentId[];
   onSendReview: (reply: Reply, dest: ReviewDestination) => Promise<void>;
+  /** 各則回覆送去審查的紀錄 */
+  reviewMarks: ReviewMarks;
+  /** 分頁 id → 目前的分頁名稱 */
+  tabLabels: Record<string, string>;
   /** 背景是淺色（「跟隨終端機」用了白底配色） */
   light: boolean;
   /** 有安裝的編輯器（null：還沒偵測完） */
@@ -84,6 +88,8 @@ export function Sidebar({
   reviewCurrent,
   reviewNewAgents,
   onSendReview,
+  reviewMarks,
+  tabLabels,
   light,
   width,
   onWidthChange,
@@ -276,6 +282,8 @@ export function Sidebar({
           reviewCurrent={reviewCurrent}
           reviewNewAgents={reviewNewAgents}
           onSendReview={onSendReview}
+          reviewMarks={reviewMarks}
+          tabLabels={tabLabels}
         />
       )}
       {view === "activity" && <ActivityPanel activity={activity} />}

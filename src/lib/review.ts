@@ -6,6 +6,7 @@
 import { AGENTS, type AgentId, isAgentId, preferredAgent } from "./agents";
 import { normalizePath } from "./collision";
 import { t } from "./i18n";
+import { type Reply, replyExcerpt } from "./replies";
 import type { ClaudeStatus } from "./status";
 import type { Tab } from "./tabs";
 
@@ -52,10 +53,15 @@ export function reviewLaunchAgents(installed: AgentId[]): AgentId[] {
 }
 
 /** Codex 的 CLI 初始提示詞會直接開始一輪；依目前終端機 shell 引號規則包住完整提示詞。 */
-export function reviewLaunchCommand(agent: AgentId, filePath: string, windows: boolean): string {
+export function reviewLaunchCommand(
+  agent: AgentId,
+  filePath: string,
+  windows: boolean,
+  source?: ReviewSource,
+): string {
   if (agent !== "codex") return AGENTS[agent].start;
   // PowerShell 5.1 傳給外部程式時不會跳脫參數內嵌的雙引號，因此 Windows 不額外替路徑加雙引號
-  const prompt = reviewPrompt(filePath, !windows);
+  const prompt = reviewPrompt(filePath, source, windows);
   const quoted = windows ? `'${prompt.replace(/'/g, "''")}'` : `'${prompt.replace(/'/g, "'\\''")}'`;
   return `${AGENTS.codex.start} ${quoted}`;
 }
@@ -127,6 +133,8 @@ export function isSameAgentAsReply(agent: AgentId, replyAgent?: string): boolean
 
 /** 啟動 agent 後等待填入的審查指令；超過期限還沒就緒就放棄，不在之後突然填入。 */
 export interface PendingReview {
+  /** 被審查的回覆，真的填入後才標「已送審」 */
+  replyId: string;
   prompt: string;
   agent: AgentId;
   expiresAt: number;
@@ -230,12 +238,96 @@ function toReviewTarget(
   };
 }
 
+/** 送審指令要帶上的出處：誰寫的、什麼時候、開頭寫什麼。 */
+export type ReviewSource = Pick<Reply, "agent" | "at" | "text">;
+
+/** 送審指令裡的摘錄字數：夠認出是哪一篇，又不會在窄終端機折太多行。 */
+const SOURCE_EXCERPT_CHARS = 24;
+/**
+ * 直、彎、全形引號與反引號。摘錄會放進 shell 單引號字串（啟動 Codex），而 PowerShell 把彎引號
+ * 也當成引號，留著就可能讓後面的文字變成指令；雙引號則會被 PowerShell 5.1 弄壞。
+ */
+const QUOTES = /["'`\u2018-\u201f\uff02\uff07]/g;
+
+/**
+ * Windows 用 npm 裝的 Codex 是 `codex.cmd`，參數會再被 cmd.exe 解讀一次，`&`、`|`、`%` 等
+ * 可能變成指令。用允許清單，只留文字、數字與少數標點。
+ */
+const NOT_CMD_SAFE = /[^\p{L}\p{M}\p{N} .,:/_\-，。、：；？！（）「」]+/gu;
+
+/**
+ * 把回覆開頭整理成可以安全放進指令的一小段：沒有引號、換行與控制字元。
+ * `cmdSafe`：會經過 cmd.exe 時，再去掉它看得懂的符號。
+ */
+export function reviewSourceExcerpt(text: string, cmdSafe = false): string {
+  const clean = replyExcerpt(text)
+    .replace(/[\p{C}\p{Z}]+/gu, " ")
+    .replace(QUOTES, "")
+    .replace(cmdSafe ? NOT_CMD_SAFE : /$^/, " ")
+    .replace(/ {2,}/g, " ")
+    .trim();
+  const chars = Array.from(clean);
+  if (chars.length <= SOURCE_EXCERPT_CHARS) return clean;
+  return `${chars.slice(0, SOURCE_EXCERPT_CHARS).join("").trimEnd()}…`;
+}
+
+/** 今天只寫 `22:18`，其他天加上日期 `12/26 22:18`。 */
+export function reviewTime(at: number, now: number): string {
+  const d = new Date(at);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  if (d.toDateString() === new Date(now).toDateString()) return time;
+  return `${d.getMonth() + 1}/${d.getDate()} ${time}`;
+}
+
+function agentName(agent: string): string {
+  return isAgentId(agent) ? AGENTS[agent].label : agent;
+}
+
+/** 一次送審紀錄。只記分頁 id：分頁編號（②③）會隨順序改變，顯示時才查目前名稱。 */
+export interface ReviewMark {
+  tabId: string;
+  agent: AgentId;
+  at: number;
+}
+
+/** 各則回覆的送審紀錄（回覆 id → 新的在前）；只存在記憶體，重開 Argus 就清空。 */
+export type ReviewMarks = Record<string, ReviewMark[]>;
+
+export function addReviewMark(marks: ReviewMarks, replyId: string, mark: ReviewMark): ReviewMarks {
+  return { ...marks, [replyId]: [mark, ...(marks[replyId] ?? [])] };
+}
+
+/** 側欄小字：`已送審 → argus ②・Codex・22:18`；分頁關掉後改寫「分頁已關」。 */
+export function reviewMarkText(
+  mark: ReviewMark,
+  labels: Record<string, string>,
+  now: number,
+): string {
+  return t("reply.reviewSent", {
+    tab: labels[mark.tabId] ?? t("reply.reviewSentClosed"),
+    agent: agentName(mark.agent),
+    time: reviewTime(mark.at, now),
+  });
+}
+
 /**
  * 組成要填進目標分頁輸入框的單行指令（不帶換行，讓使用者確認後自己按 Enter）。
- * `quoteSpaces` 為真時，路徑含空白會用雙引號包起，macOS 與 Windows 路徑都能原樣保留。
+ * 帶上 `source` 時會寫出 agent、時間與開頭摘錄，在審查分頁一眼就看得出是哪一篇。
+ * 路徑含空白會用雙引號包起；`windowsLaunch`（Windows 上當成啟動 Codex 的參數）時不加，摘錄也只留安全字元。
  */
-export function reviewPrompt(filePath: string, quoteSpaces = true): string {
+export function reviewPrompt(
+  filePath: string,
+  source?: ReviewSource,
+  windowsLaunch = false,
+): string {
   const clean = filePath.replace(/[\r\n]+/g, "");
-  const path = quoteSpaces && /\s/.test(clean) ? `"${clean}"` : clean;
-  return t("reply.reviewPrompt", { path });
+  const path = !windowsLaunch && /\s/.test(clean) ? `"${clean}"` : clean;
+  if (!source) return t("reply.reviewPrompt", { path });
+  return t("reply.reviewPromptFrom", {
+    path,
+    agent: agentName(source.agent),
+    time: reviewTime(source.at, Date.now()),
+    excerpt: reviewSourceExcerpt(source.text, windowsLaunch),
+  });
 }

@@ -146,13 +146,14 @@ export class TerminalSession {
   private readonly decoder = new TextDecoder();
   private tail = "";
   /** shell 印出 prompt 就緒前先排隊，避免指令在 ZLE 啟動前被 kernel echo 成多餘一行與反白 %。 */
-  private readonly readyQueue = new ShellReadyQueue(({ text, submit }) => {
+  private readonly readyQueue = new ShellReadyQueue(({ text, submit, onSent }) => {
     if (!this.running || this.disposed) return;
     if (submit) this.run(text);
     else {
       this.send(text);
       this.focus();
     }
+    onSent?.();
   });
 
   constructor(
@@ -427,10 +428,12 @@ export class TerminalSession {
   }
 
   /** 把文字當成貼上送進終端機（程式開了 bracketed paste 時會包起來），例如拖進來的檔案路徑。 */
-  paste(text: string) {
-    if (!text || !this.running) return;
+  /** 貼進輸入框；終端機已結束而沒貼成時回傳 false。 */
+  paste(text: string): boolean {
+    if (!text || !this.running) return false;
     this.term.paste(text);
     this.focus();
+    return true;
   }
 
   /**
@@ -486,8 +489,8 @@ export class TerminalSession {
   }
 
   /** 和 run 一樣，但 shell 還沒就緒時先排隊，等 prompt 出現後再送。 */
-  runWhenReady(command: string) {
-    this.readyQueue.enqueue({ text: command, submit: true });
+  runWhenReady(command: string, onSent?: () => void) {
+    this.readyQueue.enqueue({ text: command, submit: true, onSent });
   }
 
   /** 只把指令打好、不按 Enter，讓使用者確認後自己執行（例如從網路下載的安裝指令）。 */

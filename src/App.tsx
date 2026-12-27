@@ -49,6 +49,7 @@ import {
 import { mergeRecaps, noteActivity, noteStatus, type ProjectRecap, parseRecaps } from "./lib/recap";
 import type { Reply } from "./lib/replies";
 import {
+  addReviewMark,
   currentReviewTarget,
   existingTabReviewAction,
   PENDING_REVIEW_TTL_MS,
@@ -56,6 +57,7 @@ import {
   pendingReviewStep,
   ReviewBlockedError,
   type ReviewDestination,
+  type ReviewMarks,
   rankReviewTargets,
   reviewLaunchAgents,
   reviewLaunchCommand,
@@ -131,6 +133,11 @@ export default function App() {
   const [replySignals, setReplySignals] = useState<Record<string, number>>({});
   // 為了審查而啟動 agent 的分頁：等它亮待命燈再把審查指令填進輸入框
   const pendingReviews = useRef(new Map<string, PendingReview>());
+  // 哪些回覆送去哪個分頁審查過（側欄「已送審」小字）
+  const [reviewMarks, setReviewMarks] = useState<ReviewMarks>({});
+  const markReviewed = useCallback((replyId: string, tabId: string, agent: AgentId) => {
+    setReviewMarks((prev) => addReviewMark(prev, replyId, { tabId, agent, at: Date.now() }));
+  }, []);
   // 撞檔警示：每次重算都用當下時間；clock 只是讓警示在沒有新動作時也能到時熄掉
   const [clock, setClock] = useState(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: clock 只用來觸發重算
@@ -219,10 +226,12 @@ export default function App() {
             if (step !== "wait") pendingReviews.current.delete(id);
             // agent 剛亮燈時輸入框可能還沒畫好，稍等一下再填
             if (step === "fill") {
-              window.setTimeout(
-                () => sessions.current.get(id)?.paste(pending.prompt),
-                REVIEW_FILL_DELAY_MS,
-              );
+              window.setTimeout(() => {
+                if (sessions.current.get(id)?.paste(pending.prompt)) {
+                  const mark = { tabId: id, agent: pending.agent, at: Date.now() };
+                  setReviewMarks((prev) => addReviewMark(prev, pending.replyId, mark));
+                }
+              }, REVIEW_FILL_DELAY_MS);
             }
           }
           setStatuses((prev) => ({ ...prev, [id]: status }));
@@ -908,6 +917,8 @@ export default function App() {
       if (dest.kind === "tab" && !existing) return;
       // 要先啟動的 agent：開新分頁，或目標分頁沒有 agent 在跑
       let launch: AgentId | null = dest.kind === "new" ? dest.agent : null;
+      // 不用啟動時，實際收到指令的 agent
+      let receiver: AgentId = (existing && latest.current.runningAgents[existing.id]) ?? "claude";
       if (existing && (st[existing.id] ?? "off") === "off") {
         // 分頁正在跑別的程式（例如 vim）時不打斷它；但若確認前景其實是還沒亮燈的 agent
         // （例如窄視窗剛開的 agy，或尚未完成第一輪的 Codex），仍可直接貼進輸入框當草稿。
@@ -919,10 +930,11 @@ export default function App() {
           : null;
         const action = existingTabReviewAction("off", busy, isAgentId(fg) ? fg : null);
         if (action === "blocked") throw new ReviewBlockedError(t("reply.reviewBusy"));
+        if (isAgentId(fg)) receiver = fg;
         if (action === "launch") launch = preferredAgent(existing.agent, inst);
       }
       const filePath = await invoke<string>("reply_write_temp", { text: reply.text });
-      const prompt = reviewPrompt(filePath);
+      const prompt = reviewPrompt(filePath, reply);
       const target = existing ?? insertTabAfter(source, source.path, launch ?? undefined);
       setActiveId(target.id);
       const session = sessionFor(target);
@@ -931,11 +943,14 @@ export default function App() {
       if (launch) {
         if (launch === "codex") {
           session.launched(launch, true);
-          session.runWhenReady(reviewLaunchCommand(launch, filePath, !isMac));
+          session.runWhenReady(reviewLaunchCommand(launch, filePath, !isMac, reply), () =>
+            markReviewed(reply.id, target.id, "codex"),
+          );
           return;
         }
         session.launched(launch);
         pendingReviews.current.set(target.id, {
+          replyId: reply.id,
           prompt,
           agent: launch,
           expiresAt: Date.now() + PENDING_REVIEW_TTL_MS,
@@ -946,10 +961,10 @@ export default function App() {
       // 已執行中的 agent：先重算寬度，再把指令填入輸入框；不按 Enter，由使用者確認送出。
       requestAnimationFrame(() => {
         session.fit();
-        session.paste(prompt);
+        if (session.paste(prompt)) markReviewed(reply.id, target.id, receiver);
       });
     },
-    [insertTabAfter, sessionFor],
+    [insertTabAfter, sessionFor, markReviewed],
   );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: uiLang 只用來在切換語言後重算文字
@@ -1087,6 +1102,8 @@ export default function App() {
             reviewCurrent={reviewCurrent}
             reviewNewAgents={reviewNewAgents}
             onSendReview={sendForReview}
+            reviewMarks={reviewMarks}
+            tabLabels={labels}
             light={lightUi}
             width={effectiveSidebarWidth}
             onWidthChange={setSidebarWidth}
