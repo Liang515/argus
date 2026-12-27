@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Old
 
 ## [Unreleased]
 
+## [0.2.9] - 2026-12-27
+
+### Changed
+
+- **See which reply is under review**: the review prompt now says which agent wrote the reply, when, and how it begins, instead of only a temp file path. In Replies, each reply you send is marked with the tab, agent and time it went to; hover to see every time it was sent. The mark appears once the prompt is filled in, even if you haven't pressed Enter yet, and is cleared when Argus restarts.
+
 ## [0.2.8] - 2026-12-27
 
 ### Changed
