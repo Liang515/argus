@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Old
 
 ## [Unreleased]
 
+### Fixed
+
+- **Light turning green while agy is still working**: when agy handed work to subagents, each one that finished turned the tab green, even with agy itself still busy. Only agy's own turn changes the light now, and subagents' replies no longer show up under Replies. If agy pauses to wait for its subagents or a background command, you get the green light with the small yellow dot, as with Claude Code.
+
 ## [0.2.4] - 2026-12-26
 
 ### Fixed

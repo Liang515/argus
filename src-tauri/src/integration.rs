@@ -173,7 +173,17 @@ const AGY_HOOK_SCRIPT: &str = r#"#!/bin/sh
 payload=$(cat)
 if [ -n "$ARGUS_TTY" ]; then
 __ARGUS_TARGET__
-  osc=$(printf '\033]7777;argus;%s;agy\007' "$1")
+  # 子代理和主 agent 共用這組 hook。對話代號和 rootConversationId 不同就是子代理：
+  # 它開始或做完都不代表這個分頁的狀態，只留活動、不改燈號
+  subagent=""
+  id=${payload#*'"conversationId":"'}
+  root=${payload#*'"rootConversationId":"'}
+  # 少了任何一個欄位（舊版 agy）就當成主 agent
+  if [ "$id" != "$payload" ] && [ "$root" != "$payload" ]; then
+    [ "${id%%'"'*}" = "${root%%'"'*}" ] || subagent=1
+  fi
+  osc=""
+  [ -n "$subagent" ] || osc=$(printf '\033]7777;argus;%s;agy\007' "$1")
   # 側欄「活動」面板：請 Argus 執行檔把原始資料整理成一行摘要，和燈號一起送
   argus_bin=__ARGUS_BIN__
   if [ -x "$argus_bin" ]; then
@@ -181,14 +191,16 @@ __ARGUS_TARGET__
     [ -n "$summary" ] && osc="$osc$(printf '\033]7777;argus-activity;%s\007' "$summary")"
   fi
   # 寫入最多等 1 秒，終端機卡住時不拖住 agy
-  printf '%s' "$osc" > "$target" 2>/dev/null &
-  writer=$!
-  ( sleep 1; kill "$writer" 2>/dev/null ) > /dev/null 2>&1 &
-  watchdog=$!
-  wait "$writer"
-  kill "$watchdog" 2>/dev/null
+  if [ -n "$osc" ]; then
+    printf '%s' "$osc" > "$target" 2>/dev/null &
+    writer=$!
+    ( sleep 1; kill "$writer" 2>/dev/null ) > /dev/null 2>&1 &
+    watchdog=$!
+    wait "$writer"
+    kill "$watchdog" 2>/dev/null
+  fi
   # 交接後清除對話：SessionStart（idle）有記號時請新對話先讀 HANDOFF.md
-  if [ "$1" = "idle" ] && [ -x "$argus_bin" ]; then
+  if [ "$1" = "idle" ] && [ -z "$subagent" ] && [ -x "$argus_bin" ]; then
     ctx=$("$argus_bin" --handoff-context agy < /dev/null 2>/dev/null)
     if [ -n "$ctx" ]; then
       printf '%s\n' "$ctx"
@@ -1072,6 +1084,46 @@ mod tests {
             .output()
             .unwrap();
         assert_eq!(String::from_utf8_lossy(&outside.stdout).trim(), "{}");
+    }
+
+    #[test]
+    fn agy_hook_ignores_subagent_status() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join("config");
+        fs::create_dir_all(&config).unwrap();
+        install_agy_plugin(&config).unwrap();
+        let script = config.join("plugins/argus/argus-hook.sh");
+        let tty = dir.path().join("tty");
+        let input = dir.path().join("payload.json");
+        let run = |state: &str, payload: &str| {
+            fs::write(&tty, "").unwrap();
+            fs::write(&input, payload).unwrap();
+            let out = Command::new("sh")
+                .arg(&script)
+                .arg(state)
+                .env("ARGUS_TTY", &tty)
+                .env("ARGUS_NO_TTY_LOOKUP", "1")
+                .stdin(fs::File::open(&input).unwrap())
+                .output()
+                .unwrap();
+            assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "{}");
+            fs::read_to_string(&tty).unwrap()
+        };
+        let sub = r#"{"conversationId":"sub","hookEventName":"Stop","rootConversationId":"main"}"#;
+        // 主 agent 的資料裡可能夾著子代理的代號（在字串裡，引號有跳脫），不能認錯
+        let main = r#"{"conversationId":"main","result":"{\"conversationId\":\"sub\"}","rootConversationId":"main"}"#;
+        // 欄位順序相反也要認得；工具參數裡的同名欄位不算
+        let reversed = r#"{"rootConversationId":"main","conversationId":"sub"}"#;
+        let nested = r#"{"conversationId":"main","rootConversationId":"main","toolCall":{"args":{"rootConversationId":"x"}}}"#;
+        assert_eq!(run("done", reversed), "");
+        assert_eq!(run("done", nested), "\x1b]7777;argus;done;agy\x07");
+        for state in ["idle", "running", "done"] {
+            assert_eq!(run(state, sub), "", "{state}");
+            let light = format!("\x1b]7777;argus;{state};agy\x07");
+            assert_eq!(run(state, main), light);
+            // 舊版 agy 沒有這些欄位：照舊
+            assert_eq!(run(state, "{}"), light);
+        }
     }
 
     #[test]

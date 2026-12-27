@@ -80,6 +80,9 @@ pub enum Event {
         /// 回覆結束後還在背景執行的工作（Claude 的 `background_tasks`），每項一句說明
         #[serde(skip_serializing_if = "Vec::is_empty")]
         background: Vec<String>,
+        /// 背景還有工作，但 agent 只說「還沒全部做完」、沒說是什麼（agy 的 `fullyIdle: false`）
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        busy: bool,
     },
 }
 
@@ -338,9 +341,23 @@ fn describe_agy(
     }
 }
 
+/// 這筆 agy hook 資料是不是子代理送的。子代理和主 agent 共用同一組 hook，
+/// 差別只在子代理的對話代號和 `rootConversationId`（主 agent 的代號）不同。
+fn is_agy_subagent(v: &Value) -> bool {
+    let (id, root) = (str_of(v, "conversationId"), str_of(v, "rootConversationId"));
+    !id.is_empty() && !root.is_empty() && id != root
+}
+
+/// 同 [`is_agy_subagent`]，直接看 hook 原始資料。
+pub fn is_agy_subagent_payload(payload: &str) -> bool {
+    serde_json::from_str(payload).is_ok_and(|v| is_agy_subagent(&v))
+}
+
 /// 整理一筆 agy hook 資料（camelCase 格式）。
 fn summarize_agy(v: &Value, cwd: Option<&str>) -> Option<Event> {
     match str_of(v, "hookEventName") {
+        // 主 agent 派給子代理的任務不是使用者說的話
+        "PreInvocation" if is_agy_subagent(v) => None,
         "PreInvocation" => {
             let full = str_of(v, "lastUserInput");
             let text = clip(full);
@@ -375,9 +392,12 @@ fn summarize_agy(v: &Value, cwd: Option<&str>) -> Option<Event> {
                 path,
             })
         }
+        // 子代理做完不是這一輪結束：主 agent 還會接著處理它的回報
+        "Stop" if is_agy_subagent(v) => None,
         "Stop" => Some(Event::Stop {
             reply: None,
             background: Vec::new(),
+            busy: v.get("fullyIdle").and_then(Value::as_bool) == Some(false),
         }),
         _ => None,
     }
@@ -462,6 +482,7 @@ fn summarize_value(v: &Value) -> Option<Event> {
         "Stop" => Some(Event::Stop {
             reply: None,
             background: background_tasks(v),
+            busy: false,
         }),
         _ => None,
     }
@@ -496,9 +517,12 @@ pub fn summarize_and_record(
 ) -> Option<Event> {
     let v: Value = serde_json::from_str(payload).ok()?;
     match summarize_value(&v)? {
-        Event::Stop { background, .. } => Some(Event::Stop {
+        Event::Stop {
+            background, busy, ..
+        } => Some(Event::Stop {
             reply: replies_dir.and_then(|dir| crate::replies::record_from_value(dir, &v, origin)),
             background,
+            busy,
         }),
         event => Some(event),
     }
@@ -557,6 +581,7 @@ mod tests {
             Some(Event::Stop {
                 reply: None,
                 background: vec![],
+                busy: false,
             })
         );
         assert_eq!(run(json!({"hook_event_name": "SessionStart"})), None);
@@ -654,9 +679,51 @@ mod tests {
             Some(Event::Stop {
                 reply: None,
                 background: vec![],
+                busy: false,
             })
         );
         assert_eq!(run(json!({"hookEventName": "SessionStart"})), None);
+    }
+
+    /// 欄位照 agy 1.6.4 實際送出的內容：主 agent 等子代理時先 Stop 一次（fullyIdle=false），
+    /// 子代理做完也會送自己的 Stop（conversationId 和 rootConversationId 不同）。
+    #[test]
+    fn agy_subagents_do_not_end_the_turn() {
+        let stop = |id: &str, idle: bool| {
+            run(json!({
+                "hookEventName": "Stop",
+                "conversationId": id,
+                "rootConversationId": "main",
+                "fullyIdle": idle,
+            }))
+        };
+        assert_eq!(stop("sub", true), None);
+        // 派給子代理的任務不是使用者說的話（1.6.4 送空字串，以後可能會帶內容）
+        assert_eq!(
+            run(json!({
+                "hookEventName": "PreInvocation",
+                "conversationId": "sub",
+                "rootConversationId": "main",
+                "lastUserInput": "檢查這 10 個檔案",
+            })),
+            None
+        );
+        assert_eq!(
+            stop("main", false),
+            Some(Event::Stop {
+                reply: None,
+                background: vec![],
+                busy: true,
+            })
+        );
+        assert_eq!(
+            stop("main", true),
+            Some(Event::Stop {
+                reply: None,
+                background: vec![],
+                busy: false,
+            })
+        );
     }
 
     // 測試用的 /p/… 在 Windows 不是絕對路徑（Windows 的 hook 是第二階段）
@@ -757,6 +824,7 @@ mod tests {
         let expected = Event::Stop {
             reply: None,
             background: vec!["Wait for CI".into(), "npm run dev".into()],
+            busy: false,
         };
         assert_eq!(event, Some(expected));
         assert_eq!(

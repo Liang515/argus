@@ -168,6 +168,13 @@ describe("keepsBackground", () => {
     expect(keepsBackground("idle", "codex")).toBe(false);
     expect(keepsBackground("idle", "agy")).toBe(false);
   });
+
+  it("agy 的子代理還在跑時，回答完它的確認後小黃點要還在", () => {
+    for (const status of ["running", "needs-input", "done"] as const) {
+      expect(keepsBackground(status, "agy")).toBe(true);
+    }
+    expect(keepsBackground("off", "agy")).toBe(false);
+  });
 });
 
 describe("parseCodexState", () => {

@@ -36,6 +36,7 @@ import {
   isCodexPromptAnswer,
   isInterruptKey,
   isPromptAnswer,
+  keepsBackground,
   looksLikeAgyInterrupted,
   looksLikeAgyPermissionPrompt,
   looksLikeAgyReady,
@@ -135,6 +136,10 @@ export class TerminalSession {
   private codexState: ClaudeStatus | null = null;
   /** 目前的「等待確認」是從畫面文字看出來的 agy 確認選單（不是 hook 送的） */
   private agyPromptShown = false;
+  /** 跳出 agy 確認選單之前的燈號：主 agent 在等子代理時是綠燈，回答完要回到綠燈 */
+  private agyPromptFrom: ClaudeStatus = "running";
+  /** 最近一輪結束時背景還有工作在跑 */
+  private backgroundBusy = false;
   private agyTail = "";
   /** 在這個時間之前，留意 agy 的中斷訊息（使用者剛按了 Esc 或 Ctrl+C） */
   private agyInterruptUntil = 0;
@@ -263,7 +268,7 @@ export class TerminalSession {
         }
       }
       // 回答了 agy 的確認就回到執行中，不必等指令跑完的 hook
-      if (this.agyPromptShown && isPromptAnswer(data)) this.setStatus("running", "agy");
+      if (this.agyPromptShown && isPromptAnswer(data)) this.setStatus(this.agyPromptFrom, "agy");
       if (this.agent === "agy" && isInterruptKey(data)) {
         // 從按鍵之後的輸出開始看，畫面上先前的中斷訊息不算
         this.agyTail = "";
@@ -285,6 +290,7 @@ export class TerminalSession {
     // 側欄「活動」的摘要（hook 和燈號一起送）
     if (data.startsWith(ACTIVITY_TAG)) {
       const event = parseActivity(data.slice(ACTIVITY_TAG.length));
+      if (event?.k === "stop") this.backgroundBusy = Boolean(event.background?.length);
       if (event) this.onActivity(this.id, event, this.agent);
       return;
     }
@@ -560,6 +566,7 @@ export class TerminalSession {
   /** agent 預設 Claude：文字備援偵測只認得 Claude 的權限提示。 */
   private setStatus(status: ClaudeStatus, agent: AgentId = "claude") {
     this.agyPromptShown = false;
+    if (!keepsBackground(status, agent)) this.backgroundBusy = false;
     if (status === this.status && agent === this.agent) return;
     this.status = status;
     this.agent = agent;
@@ -609,7 +616,9 @@ export class TerminalSession {
 
   /** agy 執行中跳出權限確認時亮紅燈、被使用者中斷時亮綠燈（hook 都不會通知）。 */
   private watchAgyPrompt(chunk: string) {
-    if (this.agent !== "agy" || this.status !== "running") return;
+    // 主 agent 已經停下來等子代理時，跳出的確認是子代理要的，一樣要亮紅燈
+    const waiting = this.status === "done" && this.backgroundBusy;
+    if (this.agent !== "agy" || (this.status !== "running" && !waiting)) return;
     this.agyTail = (this.agyTail + chunk).slice(-AGY_PROMPT_TAIL);
     if (Date.now() < this.agyInterruptUntil && looksLikeAgyInterrupted(this.agyTail)) {
       this.agyTail = "";
@@ -617,6 +626,7 @@ export class TerminalSession {
       this.setStatus("done", "agy");
     } else if (looksLikeAgyPermissionPrompt(this.agyTail)) {
       this.agyTail = "";
+      this.agyPromptFrom = this.status;
       this.setStatus("needs-input", "agy");
       this.agyPromptShown = true;
     }

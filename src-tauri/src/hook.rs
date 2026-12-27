@@ -79,10 +79,14 @@ pub fn osc_messages_with(
     let Some(state) = classify(state, payload) else {
         return Vec::new();
     };
-    let mut out = vec![match agent {
-        Some(agent) => format!("argus;{state};{agent}"),
-        None => format!("argus;{state}"),
-    }];
+    let mut out = Vec::new();
+    // agy 子代理的事件不代表這個分頁的狀態，只留活動
+    if agent != Some("agy") || !activity::is_agy_subagent_payload(payload) {
+        out.push(match agent {
+            Some(agent) => format!("argus;{state};{agent}"),
+            None => format!("argus;{state}"),
+        });
+    }
     if let Some(event) = activity::summarize_and_record(payload, replies_dir, origin)
         && let Ok(json) = serde_json::to_string(&event)
     {
@@ -117,6 +121,7 @@ pub fn codex_osc_messages(
     if let Ok(json) = serde_json::to_string(&activity::Event::Stop {
         reply,
         background: Vec::new(),
+        busy: false,
     }) {
         out.push(format!("argus-activity;{json}"));
     }
@@ -317,7 +322,12 @@ pub fn hook_main(args: &[String]) {
         }
     }
     if let Some((state, Some("agy"))) = parsed {
-        println!("{}", agy_hook_stdout(state));
+        // 交接記號是給主 agent 的，子代理不能拿走
+        let subagent = activity::is_agy_subagent_payload(&payload);
+        println!(
+            "{}",
+            agy_hook_stdout(if subagent { "running" } else { state })
+        );
     }
 }
 
@@ -481,6 +491,29 @@ mod tests {
             osc_messages("running", Some("agy"), ""),
             vec!["argus;running;agy"]
         );
+    }
+
+    #[test]
+    fn agy_subagents_leave_the_light_alone() {
+        let payload = |id: &str, event: &str| {
+            format!(
+                r#"{{"conversationId":"{id}","hookEventName":"{event}","rootConversationId":"main","toolCall":{{"name":"run_command","args":{{"CommandLine":"ls"}}}}}}"#
+            )
+        };
+        for (state, event) in [
+            ("idle", "SessionStart"),
+            ("running", "PreInvocation"),
+            ("done", "Stop"),
+        ] {
+            let osc = osc_messages(state, Some("agy"), &payload("sub", event));
+            assert!(osc.is_empty(), "{state}: {osc:?}");
+            let osc = osc_messages(state, Some("agy"), &payload("main", event));
+            assert_eq!(osc[0], format!("argus;{state};agy"));
+        }
+        // 子代理做的事仍列在「活動」，只是不改燈號
+        let osc = osc_messages("running", Some("agy"), &payload("sub", "PostToolUse"));
+        assert_eq!(osc.len(), 1);
+        assert!(osc[0].starts_with("argus-activity;"), "{osc:?}");
     }
 
     #[test]

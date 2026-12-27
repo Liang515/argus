@@ -30,10 +30,12 @@ export function backgroundLabel(
 }
 
 /**
- * 燈號改變後還要不要留著上一輪回報的背景工作。只有 Claude 會回報，所以 agent 離開（off）
+ * 燈號改變後還要不要留著上一輪回報的背景工作。只有 Claude 和 agy 會回報，所以 agent 離開（off）
  * 或分頁換成別的 agent（Claude 當掉後直接開 Codex，不會經過 off）就清掉。
+ * agy 的 idle 只在新對話開始時出現，那時還沒有自己的背景工作，留著的是前一個 agent 的。
  */
 export function keepsBackground(status: ClaudeStatus, agent: AgentId): boolean {
+  if (agent === "agy") return status !== "off" && status !== "idle";
   return status !== "off" && agent === "claude";
 }
 

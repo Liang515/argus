@@ -18,6 +18,7 @@ const zh = {
   "status.needsInput": "等待你確認",
   "status.done": "已完成",
   "status.background": "可以繼續提問，背景還在跑：\n{tasks}",
+  "status.backgroundAgy": "子代理或指令（做完後 agy 會自己接著處理）",
   "notify.needsInput": "「{tab}」的 {agent} 正在等你確認",
 
   "term.exited": "[shell 已結束，按 Enter 重新啟動]",
@@ -288,6 +289,7 @@ const en: Record<MessageKey, string> = {
   "status.needsInput": "Waiting for you",
   "status.done": "Done",
   "status.background": "Ready for your next message. Still running in the background:\n{tasks}",
+  "status.backgroundAgy": "Subagents or commands (agy picks up again when they finish)",
   "notify.needsInput": "{agent} in “{tab}” is waiting for your confirmation",
 
   "term.exited": "[shell exited, press Enter to restart]",

@@ -9,6 +9,7 @@ import {
   parseActivity,
   todoProgress,
 } from "./activity";
+import { t } from "./i18n";
 
 const run = (events: [number, ActivityEvent][]) =>
   events.reduce((s, [at, e]) => applyActivity(s, e, at), EMPTY_ACTIVITY);
@@ -22,6 +23,11 @@ describe("parseActivity", () => {
       target: "npm test",
     });
     expect(parseActivity('{"k":"stop"}')).toEqual({ k: "stop" });
+    // agy 只說還有工作在跑、沒說是什麼
+    expect(parseActivity('{"k":"stop","busy":true}')).toEqual({
+      k: "stop",
+      background: [t("status.backgroundAgy")],
+    });
     expect(parseActivity('{"k":"stop","background":["Wait for CI",1]}')).toEqual({
       k: "stop",
       background: ["Wait for CI"],

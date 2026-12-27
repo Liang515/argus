@@ -1,5 +1,7 @@
 /** 側欄「活動」面板：把 hook 傳來的摘要（argus-activity）累積成計畫與最近動作。 */
 
+import { t } from "./i18n";
+
 export type Verb = "read" | "edit" | "write" | "run" | "search" | "web" | "agent" | "other";
 
 /** 後端 activity.rs 的 Event（`k` 是種類）。 */
@@ -27,7 +29,7 @@ export type ActivityEvent =
     }
   | { k: "todos"; items: { text: string; status: string }[] }
   /** 這一輪結束；reply 是存到 ~/.argus/replies/ 的完整回覆 id（側欄「回覆」） */
-  /** background：回覆結束後還在背景執行的工作說明（目前只有 Claude 會回報） */
+  /** background：回覆結束後還在背景執行的工作說明（agy 只說還有工作在跑，用一句固定說明代替） */
   | { k: "stop"; reply?: string; background?: string[] };
 
 export interface ActivityItem {
@@ -105,6 +107,9 @@ export function parseActivity(json: string): ActivityEvent | null {
           ...(typeof e.reply === "string" && { reply: e.reply }),
           ...(Array.isArray(e.background) && {
             background: e.background.filter((text) => typeof text === "string"),
+          }),
+          ...((e as { busy?: unknown }).busy === true && {
+            background: [t("status.backgroundAgy")],
           }),
         };
       default:
