@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Old
 
 ## [Unreleased]
 
+## [0.2.7] - 2026-12-27
+
 ### Changed
 
 - **Clearer messages when closing a tab, quitting or updating**: they now say that an agent or program is still open and will be ended, and that agent conversations can be resumed later. The buttons for closing a tab read "Cancel" and "Close" instead of "No" and "Yes".
