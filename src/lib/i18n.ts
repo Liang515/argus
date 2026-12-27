@@ -85,8 +85,8 @@ const zh = {
   "reply.reviewNewCodexTitle": "在同一個資料夾開新分頁並啟動 Codex，直接開始審查",
   "reply.reviewBusy":
     "那個分頁有程式在前景執行，但沒偵測到 agent（燈號未亮），無法自動填入。請改開新分頁審查",
-  "reply.reviewPrompt": "請審查這份回覆：{path}",
-  "reply.reviewPromptFrom": "請審查這份回覆（{agent}・{time}「{excerpt}」）：{path}",
+  "reply.reviewPrompt": "審查回覆：{path}",
+  "reply.reviewPromptFrom": "審查回覆「{excerpt}」：{path}",
   "reply.reviewSent": "已送審 → {tab}・{agent}・{time}",
   "reply.reviewSentClosed": "分頁已關",
   "reply.reviewFailed": "無法建立審查暫存檔：{err}",
@@ -367,9 +367,8 @@ const en: Record<MessageKey, string> = {
     "Open a new tab in the same folder, start Codex, and begin the review right away",
   "reply.reviewBusy":
     "A program is running in that tab but no agent was detected (no status light), so the prompt can't be filled in. Review in a new tab instead",
-  "reply.reviewPrompt": "Please review this reply: {path}",
-  "reply.reviewPromptFrom":
-    "Please review this reply ({agent}, {time}, starts with: {excerpt}): {path}",
+  "reply.reviewPrompt": "Review reply: {path}",
+  "reply.reviewPromptFrom": "Review reply ({excerpt}): {path}",
   "reply.reviewSent": "Sent for review → {tab} · {agent} · {time}",
   "reply.reviewSentClosed": "closed tab",
   "reply.reviewFailed": "Couldn't create temp review file: {err}",

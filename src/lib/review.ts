@@ -1,6 +1,6 @@
 /**
  * 分頁互審（做法 C）：把某一則回覆存成系統暫存檔，交給另一個分頁審查。
- * 每次傳送都一樣是「請審查這份回覆」：B 審完 A，再把 B 的回覆送回 A 也是請 A 審查，來回幾次都同一套。
+ * 每次傳送都一樣是「審查回覆」：B 審完 A，再把 B 的回覆送回 A 也是請 A 審查，來回幾次都同一套。
  * 這裡放純函式：候選分頁排序、提示詞組裝與 Codex 啟動命令。
  */
 import { AGENTS, type AgentId, isAgentId, preferredAgent } from "./agents";
@@ -238,11 +238,11 @@ function toReviewTarget(
   };
 }
 
-/** 送審指令要帶上的出處：誰寫的、什麼時候、開頭寫什麼。 */
-export type ReviewSource = Pick<Reply, "agent" | "at" | "text">;
+/** 送審指令要帶上的出處：只用開頭摘錄；誰寫的、什麼時候在側欄看得到，不重複寫。 */
+export type ReviewSource = Pick<Reply, "text">;
 
 /** 送審指令裡的摘錄字數：夠認出是哪一篇，又不會在窄終端機折太多行。 */
-const SOURCE_EXCERPT_CHARS = 24;
+const SOURCE_EXCERPT_CHARS = 16;
 /**
  * 直、彎、全形引號與反引號。摘錄會放進 shell 單引號字串（啟動 Codex），而 PowerShell 把彎引號
  * 也當成引號，留著就可能讓後面的文字變成指令；雙引號則會被 PowerShell 5.1 弄壞。
@@ -313,7 +313,7 @@ export function reviewMarkText(
 
 /**
  * 組成要填進目標分頁輸入框的單行指令（不帶換行，讓使用者確認後自己按 Enter）。
- * 帶上 `source` 時會寫出 agent、時間與開頭摘錄，在審查分頁一眼就看得出是哪一篇。
+ * 帶上 `source` 時會寫出開頭摘錄，在審查分頁一眼就看得出是哪一篇。
  * 路徑含空白會用雙引號包起；`windowsLaunch`（Windows 上當成啟動 Codex 的參數）時不加，摘錄也只留安全字元。
  */
 export function reviewPrompt(
@@ -323,11 +323,7 @@ export function reviewPrompt(
 ): string {
   const clean = filePath.replace(/[\r\n]+/g, "");
   const path = !windowsLaunch && /\s/.test(clean) ? `"${clean}"` : clean;
-  if (!source) return t("reply.reviewPrompt", { path });
-  return t("reply.reviewPromptFrom", {
-    path,
-    agent: agentName(source.agent),
-    time: reviewTime(source.at, Date.now()),
-    excerpt: reviewSourceExcerpt(source.text, windowsLaunch),
-  });
+  const excerpt = source && reviewSourceExcerpt(source.text, windowsLaunch);
+  if (!excerpt) return t("reply.reviewPrompt", { path });
+  return t("reply.reviewPromptFrom", { path, excerpt });
 }

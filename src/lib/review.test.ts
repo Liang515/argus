@@ -333,23 +333,20 @@ describe("reviewPrompt", () => {
 });
 
 describe("送審指令的出處", () => {
-  const source = (text: string) => ({ agent: "claude", at: Date.now(), text });
+  const source = (text: string) => ({ text });
 
-  it("帶上 agent、時間與開頭摘錄，路徑仍完整", () => {
-    const at = new Date();
-    const prompt = reviewPrompt("/tmp/review-1.md", { ...source("## 結論\n先修登入"), at: +at });
-    expect(prompt).toContain("Claude");
-    expect(prompt).toContain(reviewTime(+at, +at));
-    expect(prompt).toContain("結論 先修登入");
-    expect(prompt).toContain("/tmp/review-1.md");
-    expect(prompt).not.toMatch(/[\r\n]/);
+  it("只帶開頭摘錄與完整路徑，不寫 agent 與時間", () => {
+    const prompt = reviewPrompt("/tmp/review-1.md", source("## 結論\n先修登入"));
+    expect(prompt).toBe("Review reply (結論 先修登入): /tmp/review-1.md");
+  });
+
+  it("摘錄清理後是空的就不留空引號", () => {
+    expect(reviewPrompt("/tmp/r.md", source('"""'))).toBe("Review reply: /tmp/r.md");
   });
 
   it("摘錄去掉各種引號與控制字元，並限制長度", () => {
-    expect(reviewSourceExcerpt("it’s \"a\" ‘b’ “c” 'd' \u001b[31m\te\u0003")).toBe(
-      "its a b c d [31m e",
-    );
-    expect(reviewSourceExcerpt("字".repeat(100))).toBe(`${"字".repeat(24)}…`);
+    expect(reviewSourceExcerpt('it’s\' "a" ‘b’ “c” \u001b[31m\te\u0003')).toBe("its a b c [31m e");
+    expect(reviewSourceExcerpt("字".repeat(100))).toBe(`${"字".repeat(16)}…`);
   });
 
   it("回覆裡的彎引號不會讓文字跳出 PowerShell 的單引號字串", () => {
@@ -358,19 +355,14 @@ describe("送審指令的出處", () => {
   });
 
   it("Windows 啟動 Codex 時，摘錄不含 cmd.exe 會解讀的符號", () => {
-    const cmd = reviewLaunchCommand(
-      "codex",
-      "C:\\t\\r.md",
-      true,
-      source("A&calc&B|c<d>e^f%PATH%!x!"),
-    );
-    expect(cmd).toContain("A calc B c d e f PATH x");
+    const cmd = reviewLaunchCommand("codex", "C:\\t\\r.md", true, source("A&B|c<d>e^f%P%!x!"));
+    expect(cmd).toContain("A B c d e f P x");
     expect(cmd).not.toMatch(/[&|<>^%!]/);
   });
 
   it("摘錄裡的 {path} 與 $& 照原樣保留", () => {
-    const prompt = reviewPrompt("/tmp/r.md", source("{path} $& {time}"));
-    expect(prompt).toContain("{path} $& {time}");
+    const prompt = reviewPrompt("/tmp/r.md", source("{path} $& {x}"));
+    expect(prompt).toContain("{path} $& {x}");
     expect(prompt.endsWith("/tmp/r.md")).toBe(true);
   });
 });
