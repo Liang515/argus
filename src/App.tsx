@@ -1,22 +1,20 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { getCurrentWindow, UserAttentionType } from "@tauri-apps/api/window";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask, message, open } from "@tauri-apps/plugin-dialog";
 import type { Update } from "@tauri-apps/plugin-updater";
-import { FolderOpen } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CommandPalette, type PaletteAction } from "./components/CommandPalette";
+import { CommandPalette } from "./components/CommandPalette";
+import { EmptyStage } from "./components/EmptyStage";
 import { RecapPanel } from "./components/RecapPanel";
 import { ShortcutHelp } from "./components/ShortcutHelp";
 import { Sidebar } from "./components/Sidebar";
 import { TabBar } from "./components/TabBar";
-import {
-  type ActivityState,
-  applyActivity,
-  closeActivityTurn,
-  EMPTY_ACTIVITY,
-} from "./lib/activity";
+import { TerminalHost } from "./components/TerminalHost";
+import { useAttention } from "./hooks/useAttention";
+import { useSidebar } from "./hooks/useSidebar";
+import { type ActivityState, applyActivity, EMPTY_ACTIVITY } from "./lib/activity";
 import {
   AGENT_IDS,
   AGENTS,
@@ -27,15 +25,20 @@ import {
   isAgentId,
   preferredAgent,
 } from "./lib/agents";
-import { pendingAttentionCount, shouldNotifyTransition, windowTitle } from "./lib/attention";
 import { findCollisions } from "./lib/collision";
 import { type CustomAgent, parseCustomAgents } from "./lib/customAgents";
-import { nextFontSize, parseFontSize } from "./lib/fontSize";
+import { nextFontSize } from "./lib/fontSize";
 import { pushRecent } from "./lib/fuzzy";
-import { type HandoffPhase, handoffNext, isHandoffPrompt } from "./lib/handoff";
-import { keys, type Lang, lang, setLang, t, translateError } from "./lib/i18n";
+import { type HandoffPhase, isHandoffPrompt } from "./lib/handoff";
+import { type Lang, lang, setLang, t, translateError } from "./lib/i18n";
+import {
+  agentPaletteActions,
+  duplicatePaletteActions,
+  mainPaletteActions,
+} from "./lib/paletteActions";
 import { pastedPaths } from "./lib/pastePaths";
 import { isMac } from "./lib/platform";
+import { loadFontSize, loadThemePref, saveFontSize, saveThemePref } from "./lib/preferences";
 import {
   type EditorInfo,
   loadPreferredEditor,
@@ -58,18 +61,12 @@ import {
   reviewLaunchCommand,
   reviewPrompt,
 } from "./lib/review";
-import {
-  clampSidebarWidth,
-  parseSidebarWidth,
-  resizeSidebar,
-  type SidebarState,
-  sidebarVisible,
-  TIGHT_WIDTH,
-  toggleSidebar,
-} from "./lib/sidebar";
+import { TIGHT_WIDTH } from "./lib/sidebar";
 import { type ClaudeStatus, keepsBackground } from "./lib/status";
+import { advanceHandoff, beginHandoff, closeTabTurn, omitKey } from "./lib/tabState";
 import {
   activeAfterClose,
+  insertAfter,
   insertByProject,
   moveTab,
   resolveSelect,
@@ -86,8 +83,6 @@ import {
   applyUi,
   BUILT_IN,
   isLight,
-  isThemeId,
-  THEME_IDS,
   type Theme,
   type ThemeId,
   themeFromTerminal,
@@ -106,33 +101,10 @@ const DETECT_THROTTLE_MS = 5000;
 const DETECT_RELAXED_MS = 60_000;
 /** 近況紀錄變動後多久存檔：agent 連續動作時不要每一步都寫檔。 */
 const RECAP_SAVE_DELAY_MS = 1500;
-const SIDEBAR_KEY = "argus.sidebar";
-const SIDEBAR_WIDTH_KEY = "argus.sidebarWidth";
-const THEME_KEY = "argus.theme";
-const FONT_SIZE_KEY = "argus.fontSize";
 /** 有撞檔警示時多久重算一次，讓超過時間窗的警示自己熄掉 */
 const COLLISION_TICK_MS = 60 * 1000;
 /** 為審查啟動的 agent 亮待命燈後，等輸入框畫好再填入審查指令。 */
 const REVIEW_FILL_DELAY_MS = 500;
-
-function loadFontSize(): number {
-  try {
-    return parseFontSize(localStorage.getItem(FONT_SIZE_KEY));
-  } catch {
-    return parseFontSize(null);
-  }
-}
-
-function loadThemePref(): ThemeId {
-  try {
-    const saved = localStorage.getItem(THEME_KEY);
-    // 「跟隨終端機」讀的是 macOS「終端機」App 的設定，其他平台沒有
-    if (saved === "terminal-app" && !isMac) return "argus";
-    return isThemeId(saved) ? saved : "argus";
-  } catch {
-    return "argus";
-  }
-}
 
 /** 「跟隨終端機」讀不到設定時（沒用過「終端機」等）退回 Clear Dark。 */
 async function resolveTheme(id: ThemeId): Promise<Theme> {
@@ -141,44 +113,6 @@ async function resolveTheme(id: ThemeId): Promise<Theme> {
     () => null,
   );
   return colors ? themeFromTerminal(colors) : BUILT_IN["clear-dark"];
-}
-
-const THEME_NAME_KEY = {
-  argus: "theme.argus",
-  "clear-dark": "theme.clearDark",
-  "terminal-app": "theme.terminalApp",
-} as const;
-
-function loadSidebarPref() {
-  try {
-    return localStorage.getItem(SIDEBAR_KEY) !== "closed";
-  } catch {
-    return true;
-  }
-}
-
-function loadSidebarWidth(): number | null {
-  try {
-    return parseSidebarWidth(localStorage.getItem(SIDEBAR_WIDTH_KEY));
-  } catch {
-    return null;
-  }
-}
-
-function TerminalHost({ session, active }: { session: TerminalSession; active: boolean }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (ref.current) session.attach(ref.current);
-  }, [session]);
-  // 背景分頁用 visibility 隱藏而非 unmount：保留 scrollback，尺寸也跟著視窗調整。
-  // 留白放在外層，xterm 本身維持滿版，fit 與 WebGL 畫面才會對齊。
-  return (
-    <div
-      className={`absolute inset-0 bg-deck-bg pt-2 pl-3 ${active ? "" : "pointer-events-none invisible"}`}
-    >
-      <div ref={ref} className="h-full w-full" />
-    </div>
-  );
 }
 
 type PaletteKind = "all" | "duplicate" | "agents";
@@ -250,16 +184,15 @@ export default function App() {
   const [recapLoaded, setRecapLoaded] = useState(false);
   const recapLoadedRef = useRef(false);
   recapLoadedRef.current = recapLoaded;
-  // 側欄：pref 是使用者選的（會記住），視窗太窄時自動藏起來
-  const [windowWidth, setWindowWidth] = useState(() => window.innerWidth);
-  const [sidebar, setSidebar] = useState<SidebarState>(() =>
-    resizeSidebar({ pref: loadSidebarPref(), narrow: false, peek: false }, window.innerWidth),
-  );
-  const [sidebarWidth, setSidebarWidth] = useState<number | null>(loadSidebarWidth);
-  const sidebarOpen = sidebarVisible(sidebar);
-  const effectiveSidebarWidth = clampSidebarWidth(sidebarWidth, windowWidth);
-  const flipSidebar = useCallback(() => setSidebar(toggleSidebar), []);
-  const resetSidebarWidth = useCallback(() => setSidebarWidth(null), []);
+  const {
+    sidebar,
+    sidebarOpen,
+    windowWidth,
+    width: effectiveSidebarWidth,
+    setWidth: setSidebarWidth,
+    resetWidth: resetSidebarWidth,
+    flip: flipSidebar,
+  } = useSidebar();
   const [themeId, setThemeId] = useState<ThemeId>(loadThemePref);
   const [fontSize, setFontSize] = useState(loadFontSize);
   // 背景是淺色時，側欄的 Markdown 與 Git 狀態要換成深色字
@@ -298,21 +231,9 @@ export default function App() {
           setRecaps((prev) => noteStatus(prev, tab.path, status, agent, Date.now()));
           if (status === "done" || status === "idle" || status === "off") {
             const endedAt = Date.now();
-            setActivities((prev) => {
-              const cur = prev[id];
-              if (!cur) return prev;
-              const next = closeActivityTurn(cur, endedAt);
-              return next === cur ? prev : { ...prev, [id]: next };
-            });
+            setActivities((prev) => closeTabTurn(prev, id, endedAt));
           }
-          setHandoffs((prev) => {
-            const current = prev[id];
-            if (!current) return prev;
-            const next = handoffNext(current, status);
-            if (next === current) return prev;
-            const { [id]: _done, ...rest } = prev;
-            return next ? { ...rest, [id]: next } : rest;
-          });
+          setHandoffs((prev) => advanceHandoff(prev, id, status));
         },
         (id, event, agent) => {
           setActivities((prev) => ({
@@ -327,7 +248,7 @@ export default function App() {
             setReplySignals((prev) => ({ ...prev, [tab.path]: (prev[tab.path] ?? 0) + 1 }));
           }
           if (event.k === "prompt" && isHandoffPrompt(event.text)) {
-            setHandoffs((prev) => (prev[id] === "writing" ? prev : { ...prev, [id]: "writing" }));
+            setHandoffs((prev) => beginHandoff(prev, id));
           }
         },
       );
@@ -507,11 +428,7 @@ export default function App() {
   useEffect(() => {
     setDefaultFontSize(fontSize);
     for (const s of sessions.current.values()) s.setFontSize(fontSize);
-    try {
-      localStorage.setItem(FONT_SIZE_KEY, String(fontSize));
-    } catch {
-      // 無法寫入時只是下次不記得
-    }
+    saveFontSize(fontSize);
   }, [fontSize]);
 
   // 套用配色：外框的 CSS 變數、新分頁的預設、已開的分頁都換掉，並記住選擇
@@ -524,42 +441,11 @@ export default function App() {
       setDefaultTerminalTheme(theme.terminal);
       for (const s of sessions.current.values()) s.setTheme(theme.terminal);
     });
-    try {
-      localStorage.setItem(THEME_KEY, themeId);
-    } catch {
-      // 無法寫入時只是下次不記得
-    }
+    saveThemePref(themeId);
     return () => {
       cancelled = true;
     };
   }, [themeId]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(SIDEBAR_KEY, sidebar.pref ? "open" : "closed");
-    } catch {
-      // 無法寫入時只是下次不記得，不影響使用
-    }
-  }, [sidebar.pref]);
-
-  useEffect(() => {
-    try {
-      if (sidebarWidth === null) localStorage.removeItem(SIDEBAR_WIDTH_KEY);
-      else localStorage.setItem(SIDEBAR_WIDTH_KEY, String(sidebarWidth));
-    } catch {
-      // 無法寫入時只是下次不記得，不影響使用
-    }
-  }, [sidebarWidth]);
-
-  useEffect(() => {
-    const onResize = () => {
-      const width = window.innerWidth;
-      setWindowWidth(width);
-      setSidebar((s) => resizeSidebar(s, width));
-    };
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, []);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: sidebarOpen 只用來觸發重新排版
   useEffect(() => {
@@ -692,10 +578,7 @@ export default function App() {
   /** 在來源分頁右邊開新分頁並切過去，同專案的分頁排在一起。 */
   const insertTabAfter = useCallback((source: Tab, path: string, agent?: AgentId) => {
     const tab: Tab = { id: crypto.randomUUID(), path, ...(agent && { agent }) };
-    setTabs((prev) => {
-      const i = prev.findIndex((t) => t.id === source.id);
-      return [...prev.slice(0, i + 1), tab, ...prev.slice(i + 1)];
-    });
+    setTabs((prev) => insertAfter(prev, source.id, tab));
     setActiveId(tab.id);
     return tab;
   }, []);
@@ -753,9 +636,9 @@ export default function App() {
     sessions.current.delete(id);
     const { tabs: current, activeId: active } = latest.current;
     setTabs(current.filter((t) => t.id !== id));
-    setStatuses(({ [id]: _closed, ...rest }) => rest);
-    setActivities(({ [id]: _gone, ...rest }) => rest);
-    setHandoffs(({ [id]: _gone, ...rest }) => rest);
+    setStatuses((prev) => omitKey(prev, id));
+    setActivities((prev) => omitKey(prev, id));
+    setHandoffs((prev) => omitKey(prev, id));
     pendingReviews.current.delete(id);
     setActiveId(activeAfterClose(current, id, active));
   }, []);
@@ -815,7 +698,7 @@ export default function App() {
 
   const cancelHandoff = useCallback(() => {
     const active = latest.current.activeId;
-    if (active) setHandoffs(({ [active]: _gone, ...rest }) => rest);
+    if (active) setHandoffs((prev) => omitKey(prev, active));
     refocusTerminal();
   }, [refocusTerminal]);
 
@@ -823,7 +706,7 @@ export default function App() {
   const clearAfterHandoff = useCallback(async () => {
     const { activeId: active, runningAgents: ra } = latest.current;
     if (!active) return;
-    setHandoffs(({ [active]: _gone, ...rest }) => rest);
+    setHandoffs((prev) => omitKey(prev, active));
     const agent = ra[active] ?? "claude";
     if (agent === "claude" || agent === "agy") {
       await invoke("handoff_mark", { id: active, agent }).catch(() => {});
@@ -992,61 +875,7 @@ export default function App() {
 
   const activeTab = tabs.find((t) => t.id === activeId);
   const labels = useMemo(() => tabLabels(tabs), [tabs]);
-  const prevStatuses = useRef<Record<string, ClaudeStatus>>({});
-  const notifiedAt = useRef<Record<string, number>>({});
-  const lastBadge = useRef<number>(-1);
-  const lastTitle = useRef<string>("");
-
-  // 背景視窗或背景分頁有 agent 等確認時更新 Dock 紅點與視窗標題；切回前景清掉系統提醒
-  useEffect(() => {
-    const pending = pendingAttentionCount(tabs, statuses, activeId, windowFocused);
-    const win = getCurrentWindow();
-    const title = windowTitle(pending);
-    if (title !== lastTitle.current) {
-      lastTitle.current = title;
-      void win.setTitle(title).catch(() => {});
-    }
-    if (isMac && pending !== lastBadge.current) {
-      lastBadge.current = pending;
-      void win.setBadgeCount(pending > 0 ? pending : undefined).catch(() => {});
-    }
-    if (windowFocused || pending === 0) {
-      void win.requestUserAttention(null).catch(() => {});
-    }
-  }, [tabs, statuses, activeId, windowFocused]);
-
-  // 視窗不在前景時，有分頁剛進入「等待確認」就跳一次溫和提醒（Dock 彈跳／工作列閃爍＋系統通知）
-  useEffect(() => {
-    const now = Date.now();
-    const openIds = new Set(tabs.map((tab) => tab.id));
-    for (const id of Object.keys(notifiedAt.current)) {
-      if (!openIds.has(id)) delete notifiedAt.current[id];
-    }
-    let requestedAttention = false;
-    for (const tab of tabs) {
-      const prev = prevStatuses.current[tab.id] ?? "off";
-      const next = statuses[tab.id] ?? "off";
-      if (!shouldNotifyTransition(prev, next, windowFocused, notifiedAt.current[tab.id], now)) {
-        continue;
-      }
-      notifiedAt.current[tab.id] = now;
-      if (!requestedAttention) {
-        requestedAttention = true;
-        void getCurrentWindow()
-          .requestUserAttention(UserAttentionType.Informational)
-          .catch(() => {});
-      }
-      const agent = runningAgents[tab.id] ?? (isAgentId(tab.agent) ? tab.agent : "claude");
-      const body = t("notify.needsInput", {
-        tab: labels[tab.id] ?? tab.path,
-        agent: AGENTS[agent].label,
-      });
-      void invoke("send_system_notification", { title: "Argus", body, tabId: tab.id }).catch(
-        () => {},
-      );
-    }
-    prevStatuses.current = { ...statuses };
-  }, [tabs, statuses, runningAgents, labels, windowFocused]);
+  useAttention({ tabs, statuses, activeId, windowFocused, runningAgents, labels });
   const activeStatus = activeId ? (statuses[activeId] ?? "off") : "off";
   const activeRunning = activeId ? (runningAgents[activeId] ?? "claude") : "claude";
   const activePreferred = preferredAgent(activeTab?.agent, installed);
@@ -1124,214 +953,83 @@ export default function App() {
   );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: uiLang 只用來在切換語言後重算文字
-  const duplicateActions = useMemo<PaletteAction[]>(
-    () => [
-      {
-        id: "dup-same",
-        label: t("app.dupSame"),
-        run: () => void duplicateTab("same"),
-      },
-      {
-        id: "dup-worktree",
-        label: t("app.dupWorktree"),
-        run: () => void duplicateTab("worktree"),
-      },
-    ],
+  const duplicateActions = useMemo(
+    () => duplicatePaletteActions((mode) => void duplicateTab(mode)),
     [duplicateTab, uiLang],
   );
 
-  /** ⌘⇧A：和右上角 agent 選單同一批，預設的排最前面（直接按 Enter 就是它），沒裝的排最後。 */
   // biome-ignore lint/correctness/useExhaustiveDependencies: uiLang 只用來在切換語言後重算文字
-  const agentActions = useMemo<PaletteAction[]>(() => {
-    const ready = AGENT_IDS.filter((id) => installed.includes(id));
-    ready.sort((a, b) => Number(b === activePreferred) - Number(a === activePreferred));
-    return [
-      ...ready.map((id) => ({
-        id: `pick-${id}`,
-        label: AGENTS[id].label,
-        hint: AGENTS[id].start,
-        run: () => void agentAction("new", id),
-      })),
-      ...customAgents.map((agent) => ({
-        id: `pick-custom-${agent.name}`,
-        label: agent.name,
-        hint: t("custom.heading"),
-        run: () => void customAction(agent),
-      })),
-      // 只在新分頁打好安裝指令，不會自動執行
-      ...AGENT_IDS.filter((id) => !installed.includes(id)).map((id) => ({
-        id: `pick-install-${id}`,
-        label: t("agent.installHeading", { agent: AGENTS[id].label }),
-        hint: t("agent.notInstalled"),
-        run: () => installAgent(id),
-      })),
-    ];
-  }, [installed, activePreferred, customAgents, agentAction, customAction, installAgent, uiLang]);
-
-  const paletteActions = useMemo<PaletteAction[]>(() => {
-    const list: PaletteAction[] = [
-      {
-        id: "sidebar",
-        label: sidebarOpen ? t("app.hideSidebar") : t("app.showSidebar"),
-        hint: keys("⌘B"),
-        run: flipSidebar,
-      },
-      { id: "recap", label: t("recap.title"), hint: keys("⌘J"), run: () => showOverlay("recap") },
-      {
-        id: "help",
-        label: t("app.shortcutHelp"),
-        hint: keys("⌘/"),
-        run: () => showOverlay("help"),
-      },
-      { id: "custom-edit", label: t("custom.edit"), run: editCustomAgents },
-      // 兩種語言都寫，用哪種語言搜尋都找得到
-      ...(
-        [
-          ["zh-TW", "繁體中文"],
-          ["en", "English"],
-        ] as const
-      ).map(([id, name]) => ({
-        id: `lang-${id}`,
-        label: `語言 / Language：${name}`,
-        hint: id === uiLang ? "✓" : undefined,
-        run: () => switchLang(id),
-      })),
-      {
-        id: "zoom-in",
-        label: t("app.zoomIn"),
-        hint: keys("⌘+"),
-        run: () => setFontSize((n) => nextFontSize(n, 1)),
-      },
-      {
-        id: "zoom-out",
-        label: t("app.zoomOut"),
-        hint: keys("⌘−"),
-        run: () => setFontSize((n) => nextFontSize(n, -1)),
-      },
-      {
-        id: "zoom-reset",
-        label: t("app.zoomReset"),
-        hint: keys("⌘0"),
-        run: () => setFontSize((n) => nextFontSize(n, 0)),
-      },
-      ...THEME_IDS.filter((id) => isMac || id !== "terminal-app").map((id) => ({
-        id: `theme-${id}`,
-        label: t("theme.pick", { name: t(THEME_NAME_KEY[id]) }),
-        hint: id === themeId ? "✓" : undefined,
-        run: () => setThemeId(id),
-      })),
-    ];
-    if (activeTab) {
-      for (const { id, label } of [...(editors ?? []), { id: "finder", label: keys("Finder") }]) {
-        list.push({
-          id: `open-${id}`,
-          label: t("app.openIn", { app: label }),
-          run: () => {
-            if (id !== "finder") chooseEditor(id);
-            void openIn(activeTab.path, id, label);
-          },
-        });
-      }
-      const mode = buttonMode(activeStatus, activeRunning);
-      if (mode === "launch") {
-        for (const agent of installed) {
-          const { label, start, resume } = AGENTS[agent];
-          list.push(
-            {
-              id: `start-${agent}`,
-              label: t("app.run", { agent: label, cmd: start }),
-              run: () => void agentAction("new", agent),
-            },
-            {
-              id: `resume-${agent}`,
-              label: t("app.resumePast", { agent: label, cmd: resume }),
-              run: () => void agentAction("resume", agent),
-            },
-          );
-        }
-      } else {
-        const inSession = AGENTS[activeRunning].inSession;
-        const agentLabel = AGENTS[activeRunning].label;
-        if (activeHandoff && inSession) {
-          if (activeHandoff === "confirm" && mode === "session") {
-            list.push({
-              id: "handoff-clear",
-              label: t("app.handoffClear", { agent: agentLabel, cmd: inSession.newChat }),
-              run: () => void clearAfterHandoff(),
-            });
-          }
-          list.push({ id: "handoff-cancel", label: t("app.handoffCancel"), run: cancelHandoff });
-        } else if (mode === "session" && inSession) {
-          list.push(
-            {
-              id: "agent-new",
-              label: t("app.agentNew", { agent: agentLabel, cmd: inSession.newChat }),
-              run: () => void agentAction("new"),
-            },
-            {
-              id: "agent-resume",
-              label: t("app.agentSwitch", { agent: agentLabel, cmd: inSession.switchChat }),
-              run: () => void agentAction("resume"),
-            },
-            {
-              id: "agent-handoff",
-              label: t("app.agentHandoff", { agent: agentLabel }),
-              run: () => void startHandoff(),
-            },
-          );
-        }
-        for (const agent of installed) {
-          const { label, start } = AGENTS[agent];
-          list.push({
-            id: `new-tab-${agent}`,
-            label: t("app.runInNewTab", { agent: label, cmd: start }),
-            run: () => void agentAction("new", agent),
-          });
-        }
-      }
-      for (const agent of customAgents) {
-        list.push({
-          id: `custom-${agent.name}`,
-          label: t("custom.run", { name: agent.name, cmd: agent.command }),
-          run: () => void customAction(agent),
-        });
-      }
-      list.push(
-        ...duplicateActions.map((a) => ({ ...a, label: t("app.anotherTab", { label: a.label }) })),
+  const agentActions = useMemo(
+    () =>
+      agentPaletteActions(
+        { installed, activePreferred, customAgents },
         {
-          id: "close-tab",
-          label: t("app.closeCurrent"),
-          hint: keys("⌘W"),
-          run: () => void closeTab(activeTab.id),
+          agentAction: (intent, agent) => void agentAction(intent, agent),
+          customAction: (agent) => void customAction(agent),
+          installAgent,
         },
-      );
-    }
-    return list;
-  }, [
-    activeTab,
-    editors,
-    chooseEditor,
-    customAgents,
-    customAction,
-    editCustomAgents,
-    uiLang,
-    switchLang,
-    activeStatus,
-    activeRunning,
-    activeHandoff,
-    startHandoff,
-    clearAfterHandoff,
-    cancelHandoff,
-    installed,
-    sidebarOpen,
-    flipSidebar,
-    themeId,
-    agentAction,
-    closeTab,
-    duplicateActions,
-    showOverlay,
-  ]);
+      ),
+    [installed, activePreferred, customAgents, agentAction, customAction, installAgent, uiLang],
+  );
 
+  const paletteActions = useMemo(
+    () =>
+      mainPaletteActions(
+        {
+          activeTab,
+          activeStatus,
+          activeRunning,
+          activeHandoff,
+          installed,
+          customAgents,
+          editors,
+          sidebarOpen,
+          uiLang,
+          themeId,
+          duplicateActions,
+        },
+        {
+          flipSidebar,
+          showOverlay,
+          editCustomAgents,
+          switchLang,
+          zoom: (delta) => setFontSize((n) => nextFontSize(n, delta)),
+          pickTheme: setThemeId,
+          chooseEditor,
+          openIn: (path, target, label) => void openIn(path, target, label),
+          agentAction: (intent, agent) => void agentAction(intent, agent),
+          customAction: (agent) => void customAction(agent),
+          startHandoff: () => void startHandoff(),
+          clearAfterHandoff: () => void clearAfterHandoff(),
+          cancelHandoff,
+          closeTab: (id) => void closeTab(id),
+        },
+      ),
+    [
+      activeTab,
+      editors,
+      chooseEditor,
+      customAgents,
+      customAction,
+      editCustomAgents,
+      uiLang,
+      switchLang,
+      activeStatus,
+      activeRunning,
+      activeHandoff,
+      startHandoff,
+      clearAfterHandoff,
+      cancelHandoff,
+      installed,
+      sidebarOpen,
+      flipSidebar,
+      themeId,
+      agentAction,
+      closeTab,
+      duplicateActions,
+      showOverlay,
+    ],
+  );
   return (
     <div className="flex h-full flex-col">
       <TabBar
@@ -1373,39 +1071,7 @@ export default function App() {
             <TerminalHost key={tab.id} session={sessionFor(tab)} active={tab.id === activeId} />
           ))}
           {loaded && tabs.length === 0 && (
-            <div className="flex h-full flex-col items-center justify-center gap-4 text-deck-muted">
-              <p className="text-sm">{t("app.emptyTitle")}</p>
-              <button
-                type="button"
-                onClick={() => void addTab()}
-                className="flex items-center gap-2 rounded-lg border border-deck-border bg-deck-panel px-4 py-2 text-sm text-deck-text hover:bg-deck-hover"
-              >
-                <FolderOpen size={16} />
-                {t("app.openFolder")}
-                <kbd className="ml-1 text-xs text-deck-muted">{keys("⌘T")}</kbd>
-              </button>
-              {/* 新裝好還沒有專案時，也能先當一般終端機用（開在家目錄） */}
-              <button
-                type="button"
-                onClick={() => void openTypedPath("~")}
-                className="-mt-1 text-xs text-deck-muted underline-offset-2 hover:text-deck-text hover:underline"
-              >
-                {t("app.justTerminal")}
-              </button>
-              <dl className="mt-2 grid grid-cols-[auto_auto] gap-x-4 gap-y-1 text-xs">
-                {[
-                  [keys("⌘K"), t("app.emptySearch")],
-                  [keys("⌘J"), t("app.emptyRecap")],
-                  [keys("⌘B"), t("app.emptySidebar")],
-                  [keys("⌘/"), t("app.emptyAll")],
-                ].map(([keys, desc]) => (
-                  <div key={keys} className="contents">
-                    <dt className="text-right font-mono text-deck-text">{keys}</dt>
-                    <dd>{desc}</dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
+            <EmptyStage onAdd={() => void addTab()} onHome={() => void openTypedPath("~")} />
           )}
         </main>
         {sidebarOpen && activeTab && (
