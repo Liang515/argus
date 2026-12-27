@@ -152,11 +152,13 @@ const zh = {
 
   "app.pickFolder": "選擇專案資料夾",
   "app.worktreeFailed": "無法建立 worktree",
-  "app.closeBusy": "這個分頁還有程式在執行（例如 agent），確定要關閉嗎？",
+  "app.closeBusy":
+    "這個分頁的 agent 或程式還開著，關閉分頁會結束它。agent 的對話之後可用「接續」找回。要關閉嗎？",
+  "app.closeOk": "關閉",
   "app.closeTab": "關閉分頁",
   "app.quitTitle": "結束 Argus",
   "app.quitBusy":
-    "{count} 個分頁還有程式在執行。結束會關閉這些終端機，執行中的指令會被中斷；Claude Code 的對話之後仍可用「接續」找回。要結束 Argus 嗎？",
+    "有 {count} 個分頁的 agent 或程式還開著，結束 Argus 會一併結束它們。agent 的對話之後可用「接續」找回。要結束 Argus 嗎？",
   "app.quitOk": "結束",
   "app.cancel": "取消",
   "update.button": "新版 v{version}",
@@ -164,7 +166,7 @@ const zh = {
   "update.installing": "更新中…",
   "update.title": "更新到 v{version}",
   "update.busy":
-    "{count} 個分頁還有程式在執行。更新會重開 Argus，執行中的指令會被中斷；Claude Code 的對話之後仍可用「接續」找回。要更新嗎？",
+    "有 {count} 個分頁的 agent 或程式還開著，更新會重開 Argus，並結束它們。agent 的對話之後可用「接續」找回。要更新嗎？",
   "update.ok": "更新並重開",
   "update.failed": "更新失敗",
   "app.dupSame": "同一個資料夾（共用檔案，適合看 log、跑指令）",
@@ -433,11 +435,13 @@ const en: Record<MessageKey, string> = {
 
   "app.pickFolder": "Choose a project folder",
   "app.worktreeFailed": "Couldn't create the worktree",
-  "app.closeBusy": "Something is still running in this tab (such as an agent). Close it anyway?",
+  "app.closeBusy":
+    "An agent or program is still open in this tab, and closing the tab will end it. Agent conversations can be resumed later. Close the tab?",
+  "app.closeOk": "Close",
   "app.closeTab": "Close tab",
   "app.quitTitle": "Quit Argus",
   "app.quitBusy":
-    "{count} tab(s) still have something running. Quitting closes these terminals and interrupts running commands; Claude Code conversations can still be resumed later. Quit Argus?",
+    "{count} tab(s) still have an agent or program open, and quitting Argus will end them. Agent conversations can be resumed later. Quit Argus?",
   "app.quitOk": "Quit",
   "app.cancel": "Cancel",
   "update.button": "Update v{version}",
@@ -446,7 +450,7 @@ const en: Record<MessageKey, string> = {
   "update.installing": "Updating…",
   "update.title": "Update to v{version}",
   "update.busy":
-    "{count} tab(s) still have something running. Updating restarts Argus and interrupts running commands; Claude Code conversations can still be resumed later. Update now?",
+    "{count} tab(s) still have an agent or program open. Updating restarts Argus and ends them. Agent conversations can be resumed later. Update now?",
   "update.ok": "Update and restart",
   "update.failed": "Update failed",
   "app.dupSame": "Same folder (shared files; good for logs and commands)",

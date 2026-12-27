@@ -743,6 +743,8 @@ export default function App() {
       !(await ask(t("app.closeBusy"), {
         title: t("app.closeTab"),
         kind: "warning",
+        okLabel: t("app.closeOk"),
+        cancelLabel: t("app.cancel"),
       }))
     ) {
       return;
