@@ -145,6 +145,12 @@ export function insertByProject(tabs: Tab[], tab: Tab): Tab[] {
   return [...tabs.slice(0, at), tab, ...tabs.slice(at)];
 }
 
+/** 把新分頁放在來源分頁的右邊；來源已經關掉就放最前面。 */
+export function insertAfter(tabs: Tab[], sourceId: string, tab: Tab): Tab[] {
+  const at = tabs.findIndex((t) => t.id === sourceId) + 1;
+  return [...tabs.slice(0, at), tab, ...tabs.slice(at)];
+}
+
 /** 把分頁移到指定位置（超出範圍就停在頭尾）；位置沒變時回傳原陣列。 */
 export function moveTab(tabs: Tab[], id: string, toIndex: number): Tab[] {
   const from = tabs.findIndex((t) => t.id === id);

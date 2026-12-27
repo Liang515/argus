@@ -3,6 +3,7 @@ import {
   activeAfterClose,
   dropIndex,
   hiddenTabIds,
+  insertAfter,
   insertByProject,
   moveTab,
   overflowAlerts,
@@ -350,5 +351,19 @@ describe("tabDigit", () => {
       );
       expect(action && resolveSelect(tabs, null, action)).toBe(tab.id);
     });
+  });
+});
+
+describe("insertAfter", () => {
+  const added: Tab = { id: "n", path: "/p/b" };
+  const order = (sourceId: string) => insertAfter(tabs, sourceId, added).map((t) => t.id);
+
+  it("放在來源分頁的右邊", () => {
+    expect(order("b")).toEqual(["a", "b", "n", "c"]);
+    expect(order("c")).toEqual(["a", "b", "c", "n"]);
+  });
+
+  it("來源已經關掉就放最前面", () => {
+    expect(order("gone")).toEqual(["n", "a", "b", "c"]);
   });
 });
