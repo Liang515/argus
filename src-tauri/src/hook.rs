@@ -41,8 +41,11 @@ pub const INFO_NOTIFICATIONS: &[&str] = &[
 ];
 
 /// Claude 的 Notification 事件要看內容才知道是「等你確認」還是「做完在等下一句」；
-/// 只是告知的通知回傳 None，不送燈號。
+/// 只是告知的通知、壓縮對話後的 SessionStart（Claude 還在繼續做）回傳 None，不送燈號。
 fn classify<'a>(state: &'a str, payload: &str) -> Option<&'a str> {
+    if state == "idle" && payload.contains(r#""source":"compact""#) {
+        return None;
+    }
     if state != "notify" {
         return Some(state);
     }
@@ -491,6 +494,21 @@ mod tests {
             osc_messages("running", Some("agy"), ""),
             vec!["argus;running;agy"]
         );
+    }
+
+    /// 工作途中自動壓縮對話後，Claude 會再送一次 SessionStart，但它還在繼續做
+    #[test]
+    fn compaction_leaves_the_light_alone() {
+        let start =
+            |source: &str| format!(r#"{{"hook_event_name":"SessionStart","source":"{source}"}}"#);
+        assert!(osc_messages("idle", None, &start("compact")).is_empty());
+        for source in ["startup", "resume", "clear"] {
+            assert_eq!(
+                osc_messages("idle", None, &start(source)),
+                vec!["argus;idle"],
+                "{source}"
+            );
+        }
     }
 
     #[test]

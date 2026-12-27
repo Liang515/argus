@@ -78,6 +78,12 @@ const HOOK_SCRIPT: &str = r#"#!/bin/sh
 state="$1"
 payload=$(cat)
 [ -n "$ARGUS_TTY" ] || exit 0
+if [ "$state" = "idle" ]; then
+  case "$payload" in
+    # 壓縮對話後也會送 SessionStart，但 Claude 可能還在工作：維持原本的燈號
+    *'"source":"compact"'*) exit 0 ;;
+  esac
+fi
 if [ "$state" = "notify" ]; then
   case "$payload" in
     # 只是告知的通知（例如登入成功）不改燈號
@@ -923,6 +929,19 @@ mod tests {
         assert_eq!(
             fs::read_to_string(&tty).unwrap(),
             "\x1b]7777;argus;running;agy\x07\x1b]7777;argus-activity;{\"k\":\"stop\"}\x07"
+        );
+    }
+
+    #[test]
+    fn hook_ignores_session_start_after_compaction() {
+        let dir = tempfile::tempdir().unwrap();
+        install_to(dir.path()).unwrap();
+        let start =
+            |source: &str| format!(r#"{{"hook_event_name":"SessionStart","source":"{source}"}}"#);
+        assert_eq!(run_hook(dir.path(), "idle", &start("compact")), "");
+        assert_eq!(
+            run_hook(dir.path(), "idle", &start("clear")),
+            "\x1b]7777;argus;idle\x07"
         );
     }
 

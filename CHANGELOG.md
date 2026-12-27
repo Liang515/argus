@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Old
 
 ## [Unreleased]
 
+### Fixed
+
+- **Light turning gray while Claude Code is still working**: when a long conversation was compacted automatically in the middle of a task, the tab showed "idle" until Claude used its next tool. The light now stays as it was.
+
 ## [0.2.5] - 2026-12-27
 
 ### Fixed
