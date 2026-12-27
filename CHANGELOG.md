@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Old
 
 ## [Unreleased]
 
+## [0.2.8] - 2026-12-27
+
 ### Changed
 
 - **Clearer shortcut help for closing a tab**: it now says Argus asks first if an agent or program is open.
