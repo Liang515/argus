@@ -6,8 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Old
 
 ## [Unreleased]
 
+### Changed
+
+- **Clearer shortcut help for closing a tab**: it now says Argus asks first if an agent or program is open.
+
 ### Fixed
 
+- **Pasting and dropping files on Windows**: pasting files copied in File Explorer now inserts their full paths, as on macOS. Dropped files no longer get macOS-style escaping, which broke Windows paths; paths with spaces or special characters are quoted for PowerShell instead.
 - **Input box border still covered while composing in some tabs**: with many tabs open, or after the Mac slept, some tabs lose GPU drawing, and there the border and status line didn't move down when unconfirmed text wrapped onto a new line. They now do in every tab.
 
 ## [0.2.7] - 2026-12-27

@@ -73,7 +73,7 @@ brew install --cask liang515/tap/argus
 
 從 [Releases](https://github.com/Liang515/argus/releases) 下載最新的 `Argus_*_x64-setup.exe` 執行。安裝檔目前沒有程式碼簽章，如果出現「Windows 已保護您的電腦」，請按 **其他資訊** → **仍要執行**。
 
-Windows 版每個分頁開 PowerShell（有裝 PowerShell 7 就用它），快捷鍵和 Windows Terminal 一樣用 Ctrl+Shift：Ctrl+Shift+T 開分頁、Ctrl+Shift+K 切換器、Ctrl+Shift+J 近況、Ctrl+Tab 下一個分頁、Ctrl+1–9 跳到分頁、Ctrl+Shift+C／Ctrl+V 複製貼上、Ctrl＋點擊開啟路徑。按 Ctrl+Shift+/ 看全部。
+Windows 版每個分頁開 PowerShell（有裝 PowerShell 7 就用它），快捷鍵和 Windows Terminal 一樣用 Ctrl+Shift：Ctrl+Shift+T 開分頁、Ctrl+Shift+K 切換器、Ctrl+Shift+J 近況、Ctrl+Tab 下一個分頁、Ctrl+1–9 跳到分頁、Ctrl+Shift+C／Ctrl+V 複製貼上、Ctrl＋點擊開啟路徑。貼上在檔案總管複製的檔案，或把檔案拖進視窗，會填入完整路徑。按 Ctrl+Shift+/ 看全部。
 
 燈號、活動面板與近況都和 macOS 一樣：在 Argus 分頁裡執行 `claude`、`agy` 或 `codex` 時，它們的 hook 會透過 `argus.exe` 回報給 Argus。「跟隨終端機」配色只有 macOS 有。
 
