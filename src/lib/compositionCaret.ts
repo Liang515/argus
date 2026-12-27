@@ -119,6 +119,24 @@ export function showCompositionCaret(term: Terminal): () => void {
     frameReady = true;
   };
 
+  /**
+   * 游標下方到 lastUsed 的畫面複本，最上面一行對齊容器頂端；兩種 renderer 都沒有畫面時回傳 null。
+   * 沒有 WebGL 時（分頁開太多或睡眠後，GPU 畫面會被系統收走）xterm 改用一行一個元素的 DOM
+   * renderer，直接複製那幾行；放在同一個終端機裡，字型與顏色的樣式照樣適用。
+   */
+  const copyBelow = (cursorRow: number, lastUsed: number, cellH: number): HTMLElement | null => {
+    const rows = screen.querySelector<HTMLElement>(":scope > .xterm-rows");
+    if (rows) {
+      const copy = rows.cloneNode(false) as HTMLElement;
+      const lines = Array.from(rows.children).slice(cursorRow + 1, lastUsed + 1);
+      copy.append(...lines.map((line) => line.cloneNode(true)));
+      return copy;
+    }
+    if (!frameReady) return null;
+    frame.style.top = `${-(cursorRow + 1) * cellH}px`;
+    return frame;
+  };
+
   // 換行的組字確定後，先留著畫面等 agent 畫出來，下方內容才不會縮回去又被推開
   let held: { x: number; y: number; timer: number } | undefined;
   const release = () => {
@@ -198,7 +216,7 @@ export function showCompositionCaret(term: Terminal): () => void {
     });
     // 游標下方原有的內容（框線、狀態列）移到新行底下
     let lastUsed = cursorRow;
-    if (last.row > 0 && frameReady) {
+    if (last.row > 0) {
       for (let row = term.rows - 1; row > cursorRow; row--) {
         if (buffer.getLine(buffer.viewportY + row)?.translateToString(true)) {
           lastUsed = row;
@@ -206,15 +224,15 @@ export function showCompositionCaret(term: Terminal): () => void {
         }
       }
     }
-    if (lastUsed > cursorRow) {
+    const copy = lastUsed > cursorRow ? copyBelow(cursorRow, lastUsed, cellH) : null;
+    if (copy) {
       const below = document.createElement("span");
       below.className = "composition-mask";
       below.style.left = `${-startCol * cellW}px`;
       below.style.top = `${(last.row + 1) * cellH}px`;
       below.style.width = `${screen.clientWidth}px`;
       below.style.height = `${(lastUsed - cursorRow) * cellH}px`;
-      frame.style.top = `${-(cursorRow + 1) * cellH}px`;
-      below.append(frame);
+      below.append(copy);
       masks.push(below);
     }
     view.replaceChildren(...masks, ...spans, caret);
@@ -230,7 +248,7 @@ export function showCompositionCaret(term: Terminal): () => void {
     textarea.style.marginLeft = `${Math.min(x, screen.clientWidth - 1 - startCol * cellW)}px`;
     textarea.style.marginTop = `${at.row * cellH}px`;
     // 底下放不下就整個畫面往上移，字和下方內容才不會被切掉
-    const up = rowsToPushUp(lastUsed, last.row, term.rows);
+    const up = rowsToPushUp(copy ? lastUsed : cursorRow, last.row, term.rows);
     if (up > 0) screen.style.transform = `translateY(${-up * cellH}px)`;
   };
   const onStart = () => {

@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Old
 
 ## [Unreleased]
 
+### Fixed
+
+- **Input box border still covered while composing in some tabs**: with many tabs open, or after the Mac slept, some tabs lose GPU drawing, and there the border and status line didn't move down when unconfirmed text wrapped onto a new line. They now do in every tab.
+
 ## [0.2.7] - 2026-12-27
 
 ### Changed
