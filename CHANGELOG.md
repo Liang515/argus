@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Old
 
 ## [Unreleased]
 
+## [0.2.10] - 2026-12-28
+
 ### Changed
 
 - **Shorter review prompt**: it now contains only the opening words of the reply and the file path. The agent and time are left out, since Replies already shows them.
