@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Old
 
 ## [Unreleased]
 
+### Fixed
+
+- **Codex's internal turns no longer show up as replies**: Codex names each conversation (and writes recaps) in a separate hidden conversation, and Argus treated the result, such as `{"title":"..."}`, as a reply. The latest activity also showed Codex's internal instructions instead of your message.
+
 ## [0.2.10] - 2026-12-28
 
 ### Changed

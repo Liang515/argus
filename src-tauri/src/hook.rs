@@ -98,6 +98,31 @@ pub fn osc_messages_with(
     out
 }
 
+/// Codex 會另開暫時對話替使用者的對話取標題、寫 recap，做完一樣觸發 `agent-turn-complete`。
+/// 通知沒有欄位可以分辨，只能看內容（Codex 0.180 錄到的格式）：提示詞帶固定段落，回覆是固定欄位的 JSON。
+/// 兩個條件都要符合才算，避免濾掉使用者自己要的 JSON。
+fn is_codex_internal_turn(v: &serde_json::Value) -> bool {
+    use serde_json::Value;
+    let Some([Value::String(prompt)]) = v
+        .get("input-messages")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+    else {
+        return false;
+    };
+    let Some(Value::Object(reply)) = v
+        .get("last-assistant-message")
+        .and_then(Value::as_str)
+        .and_then(|text| serde_json::from_str(text).ok())
+    else {
+        return false;
+    };
+    let has_only =
+        |keys: &[&str]| reply.len() == keys.len() && keys.iter().all(|k| reply.contains_key(*k));
+    (prompt.contains("\n\nUser prompt:\n") && has_only(&["title"]))
+        || (prompt.contains("\n\nConversation:\n") && has_only(&["summary", "next_action"]))
+}
+
 /// Codex `notify` 收到的 JSON（從命令列參數傳進來）轉成一組 OSC 7777 訊息並存下回覆。
 /// 只處理 `agent-turn-complete`；若帶了 `input-messages`，先送 `running`＋`prompt` 再送 `done`＋`stop`，
 /// 讓近況、活動與交接流程都跟 Claude／agy 對齊。
@@ -110,6 +135,9 @@ pub fn codex_osc_messages(
         return Vec::new();
     };
     if v.get("type").and_then(serde_json::Value::as_str) != Some("agent-turn-complete") {
+        return Vec::new();
+    }
+    if is_codex_internal_turn(&v) {
         return Vec::new();
     }
     let mut out = Vec::with_capacity(4);
@@ -714,6 +742,37 @@ mod tests {
             codex_osc_messages(r#"{"type":"other"}"#, None, &ReplyOrigin::default()).is_empty()
         );
         assert!(codex_osc_messages("not json", None, &ReplyOrigin::default()).is_empty());
+    }
+
+    #[test]
+    fn codex_title_and_recap_turns_are_ignored() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = tempfile::tempdir().unwrap();
+        let turn = |prompt: &str, reply: &str| {
+            let payload = serde_json::json!({
+                "type": "agent-turn-complete",
+                "thread-id": "t-title",
+                "cwd": project.path(),
+                "client": "codex-tui",
+                "input-messages": [prompt],
+                "last-assistant-message": reply,
+            })
+            .to_string();
+            codex_osc_messages(&payload, Some(dir.path()), &ReplyOrigin::default())
+        };
+        // 從 Codex 0.180 錄到的格式
+        let title_prompt = "Generate a concise, single-line task title of at most 36 characters. \
+             Do not answer the request.\n\nUser prompt:\n請審查專案";
+        assert!(turn(title_prompt, r#"{"title":"審查專案"}"#).is_empty());
+        let recap_prompt = "Write a brief catch-up for a user returning to this task. \
+             Return JSON with summary and nullable next_action.\n\nConversation:\nUser: 請審查專案";
+        assert!(turn(recap_prompt, r#"{"summary":"已審查。","next_action":null}"#).is_empty());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+
+        // 使用者自己要 JSON，或訊息裡剛好有同樣字樣，都照常處理
+        assert_eq!(turn("給我標題 JSON", r#"{"title":"審查專案"}"#).len(), 4);
+        assert_eq!(turn(title_prompt, "這段提示詞寫得不錯。").len(), 4);
+        assert_eq!(turn(title_prompt, r#"{"title":"a","body":"b"}"#).len(), 4);
     }
 
     #[test]
