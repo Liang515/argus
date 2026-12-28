@@ -10,6 +10,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Old
 
 - **Shorter review prompt**: it now contains only the opening words of the reply and the file path. The agent and time are left out, since Replies already shows them.
 
+### Fixed
+
+- **Small yellow dot that never went away** (Claude Code): after publishing an artifact, Claude keeps watching it for comments until the session ends, and Argus counted that as background work. The dot now ignores it.
+
 ## [0.2.9] - 2026-12-27
 
 ### Changed

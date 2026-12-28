@@ -120,13 +120,19 @@ fn typed_prompt(prompt: &str) -> &str {
     rest
 }
 
+/// Claude 發佈 artifact 後自動留著、等網頁留言的監看：開到對話結束都是 running，不算還沒做完的工作。
+fn is_artifact_watch(task: &Value) -> bool {
+    str_of(task, "type") == "monitor"
+        && str_of(task, "description").starts_with("live updates for artifact ")
+}
+
 /// Claude `Stop` 事件附的背景工作裡，還在執行的那幾項；沒有說明就用指令或種類代替。
 fn background_tasks(v: &Value) -> Vec<String> {
     v.get("background_tasks")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .filter(|task| str_of(task, "status") == "running")
+        .filter(|task| str_of(task, "status") == "running" && !is_artifact_watch(task))
         .map(|task| {
             let text = clip(first_str(task, &["description", "command", "type"]));
             clip_to(&text, MAX_BACKGROUND_TEXT)
@@ -834,6 +840,25 @@ mod tests {
         // 沒有背景工作時摘要和以前一樣
         let none = run(json!({"hook_event_name": "Stop", "background_tasks": []}));
         assert_eq!(serde_json::to_string(&none).unwrap(), r#"{"k":"stop"}"#);
+    }
+
+    #[test]
+    fn artifact_watch_is_not_background_work() {
+        // Claude 發佈 artifact 後自動留著的監看（2.1.358 實際送出的內容）；使用者自己要的 monitor 照常列出
+        let event = run(json!({
+            "hook_event_name": "Stop",
+            "background_tasks": [
+                {"id": "a", "type": "monitor", "status": "running",
+                 "description": "live updates for artifact https://claude.ai/artifact/abc (watch requested)"},
+                {"id": "b", "type": "monitor", "status": "running", "description": "errors in deploy.log"}
+            ]
+        }));
+        let expected = Event::Stop {
+            reply: None,
+            background: vec!["errors in deploy.log".into()],
+            busy: false,
+        };
+        assert_eq!(event, Some(expected));
     }
 
     #[test]
