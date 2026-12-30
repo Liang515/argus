@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  findBareUrls,
   findPathCandidates,
   hyperlinkTarget,
+  isCutByWrap,
   isProseUrlHyperlink,
   lineText,
   markdownLinkTarget,
@@ -197,6 +199,83 @@ describe("URL_REGEX（一般文字裡的網址）", () => {
       "https://zh.wikipedia.org/wiki/台北",
     ]);
     expect(urls("see https://example.com/a?b=1.")).toEqual(["https://example.com/a?b=1"]);
+  });
+});
+
+describe("findBareUrls（沒寫 https:// 的網址）", () => {
+  const urls = (text: string) => findBareUrls(text).map((u) => u.url);
+
+  it("認得網域與後面的路徑，全形標點結束", () => {
+    expect(urls("說明頁 jot-list.com/about：不用登入")).toEqual(["https://jot-list.com/about"]);
+    expect(urls("打開jot-list.com看看，或 claude.ai。")).toEqual([
+      "https://jot-list.com",
+      "https://claude.ai",
+    ]);
+    expect(urls("see (my-app.vercel.app/a?b=1#c), example.com.")).toEqual([
+      "https://my-app.vercel.app/a?b=1#c",
+      "https://example.com",
+    ]);
+  });
+
+  it("起訖位置不含結尾標點", () => {
+    expect(findBareUrls("x a.com/b.")).toEqual([{ start: 2, end: 9, url: "https://a.com/b" }]);
+  });
+
+  it("檔名、程式碼、email、App 與識別碼不算", () => {
+    for (const text of [
+      "README.md src/App.tsx:313 build.rs run.sh",
+      "example.com.md example.community",
+      "me@example.com git@github.com:a/b.git",
+      "Argus.app /Applications/Argus.app/Contents com.example.app",
+      "System.IO console.log 3.5 -a.com/x",
+      "docs/example.com/index.html",
+    ])
+      expect(urls(text)).toEqual([]);
+  });
+
+  it(".app 網域：小寫且帶路徑，或三段以上才算", () => {
+    expect(urls("linear.app/features dev.my-app.vercel.app dev.my-site.app/a")).toEqual([
+      "https://linear.app/features",
+      "https://dev.my-app.vercel.app",
+      "https://dev.my-site.app/a",
+    ]);
+    expect(
+      urls("this.app linear.app argus.app/Contents/MacOS Argus.app/x io.github.liang515.app"),
+    ).toEqual([]);
+  });
+
+  it("完整網址交給 WebLinksAddon，不重複建立", () => {
+    expect(urls("https://example.com/台foo.com http://a.b.com/?u=c.com")).toEqual([]);
+  });
+});
+
+describe("isCutByWrap（網址被終端機折成兩行）", () => {
+  const cut = (
+    text: string,
+    wrap: { fromPrevious?: boolean; toNext?: boolean; padded?: boolean },
+  ) =>
+    findBareUrls(text).map((u) =>
+      isCutByWrap(text, u, { fromPrevious: false, toNext: false, padded: false, ...wrap }),
+    );
+
+  it("折到下一行：網址到行尾，或到行尾只剩標點", () => {
+    for (const text of ["a.com/b", "a.com/index.", "a.com/a?", "a.com."])
+      expect(cut(text, { toNext: true })).toEqual([true]);
+    expect(cut("a.com/index.", {})).toEqual([false]);
+  });
+
+  it("行尾補白（下一個寬字元塞不下）：有路徑才可能接下去", () => {
+    expect(cut("a.com/ ", { toNext: true, padded: true })).toEqual([true]);
+    expect(cut("a.com ", { toNext: true, padded: true })).toEqual([false]);
+  });
+
+  it("網址在行中就結束，或後面是真的空白時不算", () => {
+    expect(cut("a.com/b 說明", { toNext: true })).toEqual([false]);
+    expect(cut("a.com/b ", { toNext: true })).toEqual([false]);
+  });
+
+  it("從上一行折下來：只有行首的算", () => {
+    expect(cut("a.com/b c.com", { fromPrevious: true })).toEqual([true, false]);
   });
 });
 

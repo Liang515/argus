@@ -152,6 +152,77 @@ export function lineText(cells: CellLike[]): { text: string; col: number[]; widt
 export const URL_REGEX =
   /(https?|HTTPS?):[/]{2}[^\s"'!*(){}|\\^<>`\u3000-\u303f\uff00-\uffef]*[^\s"':,.!?{}|\\^~[\]`()<>\u3000-\u303f\uff00-\uffef]/;
 
+/** 沒寫 `https://` 的網址在一行文字裡的起訖位置（end 不含）與要打開的完整網址。 */
+export interface BareUrl {
+  start: number;
+  end: number;
+  url: string;
+}
+
+// 只認常見的網域結尾；和副檔名撞名的（.md、.sh、.rs、.py 等）不列，免得檔名變成網址
+const BARE_URL =
+  /((?:[a-z0-9-]+\.)+(?:com|org|net|edu|gov|io|dev|app|ai|co|me|tw|jp|hk|uk))(?::\d{2,5})?(?:[/?#][^\s"'!*(){}|\\^<>`\u3000-\u303f\uff00-\uffef]*)?/gi;
+const BARE_URL_TRAILING = /[:,.!?~[\]]+$/;
+
+/**
+ * `.app` 結尾的是 macOS App（`Argus.app`、`argus.app/Contents`）、程式碼（`this.app`）或
+ * 識別碼（`com.example.app`），不是網域。兩段的（`linear.app/features`）要全小寫又帶路徑才當網址。
+ */
+function looksLikeAppName(host: string, rest: string): boolean {
+  const labels = host.split(".");
+  if (labels.length === 2) {
+    return host !== host.toLowerCase() || !/^(?::\d+)?\/(?!Contents(?:\/|$))./.test(rest);
+  }
+  if (rest) return false;
+  return /^(com|org|net|io)$/i.test(labels[0]) || (labels.length === 3 && labels[0] === "dev");
+}
+
+/**
+ * 找出沒寫 `https://` 的網址，例如 `jot-list.com/about`。email、完整網址的一部分、
+ * macOS 的 `Argus.app` 與 `com.example.app` 這種識別碼不算。
+ */
+export function findBareUrls(text: string): BareUrl[] {
+  const full = [...text.matchAll(new RegExp(URL_REGEX, "g"))].map((m) => ({
+    start: m.index,
+    end: m.index + m[0].length,
+  }));
+  const out: BareUrl[] = [];
+  for (const m of text.matchAll(BARE_URL)) {
+    const start = m.index;
+    const raw = m[0].replace(BARE_URL_TRAILING, "");
+    const end = start + raw.length;
+    // 前後還黏著別的字：email、路徑或網址的中段、`example.com.md` 這種檔名
+    if (start > 0 && /[\w@./\\:~%+=&?#$-]/.test(text[start - 1])) continue;
+    if (/^(?:[\w@\\-]|\.\w)/.test(text.slice(end))) continue;
+    if (full.some((u) => start < u.end && u.start < end)) continue;
+    const labels = m[1].split(".");
+    if (labels.some((l) => l.startsWith("-") || l.endsWith("-"))) continue;
+    const tld = labels[labels.length - 1];
+    if (tld !== tld.toLowerCase()) continue; // System.IO 之類的程式碼
+    if (tld === "app" && looksLikeAppName(m[1], raw.slice(m[1].length))) continue;
+    out.push({ start, end, url: `https://${raw}` });
+  }
+  return out;
+}
+
+/**
+ * 網址是不是被終端機折成兩行：這一行只看得到半截，打開會是錯的頁面。
+ * `padded`：下一個寬字元塞不下最後一格，行尾補了一格空白。
+ */
+export function isCutByWrap(
+  text: string,
+  { start, end }: BareUrl,
+  wrap: { fromPrevious: boolean; toNext: boolean; padded: boolean },
+): boolean {
+  if (wrap.fromPrevious && start === 0) return true;
+  if (!wrap.toNext) return false;
+  // 補白代表下一行是中文等寬字元，只會接在路徑後面，不會接在網域後面
+  if (wrap.padded && !/[/?#]/.test(text.slice(start, end))) return false;
+  const rest = wrap.padded ? text.slice(end, -1) : text.slice(end);
+  // 結尾標點不算在網址裡，但折到下一行時可能是網址的中段（`index.` + `html`）
+  return rest.replace(BARE_URL_TRAILING, "") === "";
+}
+
 /**
  * OSC 8 開頭（`params;uri`）標的網址是不是把後面的中文也吃進去了。Claude Code 會把回覆裡的網址
  * 標成 OSC 8 連結，但它判斷網址時一路吃到空白，例如 `…/sign-in，按「使用` 整段都變成連結，

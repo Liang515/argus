@@ -12,8 +12,10 @@ import { parseOsc52 } from "./clipboard";
 import { isMetaWhileComposing, showCompositionCaret } from "./compositionCaret";
 import { handleEditKeyEvent } from "./editKeys";
 import {
+  findBareUrls,
   findPathCandidates,
   hyperlinkTarget,
+  isCutByWrap,
   isProseUrlHyperlink,
   lineText,
   pickExisting,
@@ -530,6 +532,7 @@ export class TerminalSession {
   /**
    * 這一行裡確實存在的檔案路徑變成連結（相對路徑以分頁的專案資料夾為準）。
    * ⌘＋點擊開啟（資料夾開在 Finder），⌘⌥＋點擊在 Finder 顯示；一般點擊留給選取文字。
+   * 沒寫 https:// 的網址（`jot-list.com/about`）也在這裡處理：同名的檔案存在時以檔案為準。
    */
   private async pathLinks(y: number): Promise<ILink[] | undefined> {
     const line = this.term.buffer.active.getLine(y - 1);
@@ -539,12 +542,27 @@ export class TerminalSession {
     );
     const { text, col, width } = lineText(cells);
     const found = findPathCandidates(text);
-    if (found.length === 0) return undefined;
-    const resolved = await invoke<({ path: string; isDir: boolean } | null)[]>("resolve_paths", {
-      base: this.cwd,
-      candidates: found.map((c) => c.path),
-    }).catch(() => []);
+    const last = cells[cells.length - 1];
+    const wrap = {
+      fromPrevious: line.isWrapped,
+      toNext: this.term.buffer.active.getLine(y)?.isWrapped ?? false,
+      padded: last?.getWidth() === 1 && last.getChars() === "",
+    };
+    const bareUrls = findBareUrls(text).filter((u) => !isCutByWrap(text, u, wrap));
+    if (found.length === 0 && bareUrls.length === 0) return undefined;
+    const resolved =
+      found.length === 0
+        ? []
+        : await invoke<({ path: string; isDir: boolean } | null)[]>("resolve_paths", {
+            base: this.cwd,
+            candidates: found.map((c) => c.path),
+          }).catch(() => []);
     const links: ILink[] = [];
+    const rangeOf = (start: number, end: number) => ({
+      start: { x: col[start] + 1, y },
+      end: { x: col[end - 1] + width[end - 1], y },
+    });
+    const files: { start: number; end: number }[] = [];
     // 有空白的檔名會同時有長短幾個候選，重疊的只留最長的存在路徑
     for (const i of pickExisting(
       found,
@@ -553,14 +571,25 @@ export class TerminalSession {
       const c = found[i];
       const target = resolved[i];
       if (!target) continue;
-      const last = c.end - 1;
+      files.push(c);
       links.push({
-        range: { start: { x: col[c.start] + 1, y }, end: { x: col[last] + width[last], y } },
+        range: rangeOf(c.start, c.end),
         text: text.slice(c.start, c.end),
         decorations: { underline: true, pointerCursor: true },
         activate: (event) => {
           if (!linkModifier(event)) return;
           void openPath(target.path, event.altKey, c.line, c.column).catch(() => {});
+        },
+      });
+    }
+    for (const u of bareUrls) {
+      if (files.some((f) => u.start < f.end && f.start < u.end)) continue;
+      links.push({
+        range: rangeOf(u.start, u.end),
+        text: text.slice(u.start, u.end),
+        decorations: { underline: true, pointerCursor: true },
+        activate: (event) => {
+          if (linkModifier(event)) void openUrl(u.url).catch(() => {});
         },
       });
     }
