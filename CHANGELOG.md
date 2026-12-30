@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Old
 
 ## [Unreleased]
 
+## [0.2.12] - 2026-12-31
+
+### Changed
+
+- **Open URLs written without `https://`**: ⌘-click (Ctrl-click on Windows) in the terminal now also works on addresses such as `example.com/about`. Common domain endings are recognized; if a file with the same name exists in the project, the file opens instead.
+
 ## [0.2.11] - 2026-12-28
 
 ### Fixed
