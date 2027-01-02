@@ -68,7 +68,7 @@ function Result({ item }: { item: ActivityItem }) {
 
 function FullText({ text }: { text: string }) {
   return (
-    <div className="mx-1.5 mb-1 ml-[5.6rem] rounded bg-deck-bg px-2 py-1.5 text-[11.5px] break-words whitespace-pre-wrap text-deck-text select-text">
+    <div className="mx-1.5 mb-1 ml-[5.5rem] rounded bg-deck-bg px-2 py-1.5 text-[11.5px] break-words whitespace-pre-wrap text-deck-text select-text">
       {text}
     </div>
   );
@@ -85,7 +85,8 @@ function ActivityRow({
   onToggle: () => void;
 }) {
   const full = item.detail ?? item.target;
-  // 使用者說的話是一輪的開頭：畫成分隔標題，下面接 agent 為它做的每一步
+  // 使用者說的話是一輪的開頭：畫成分隔標題，下面接 agent 為它做的每一步。
+  // 前兩欄（時間、標籤）與動作列同寬，文字才會對齊；標籤欄以最寬的「子任務」「Search」為準
   if (item.kind === "prompt") {
     return (
       <li className="mt-2 border-t border-deck-border pt-1 first:mt-0 first:border-t-0 first:pt-0">
@@ -94,10 +95,10 @@ function ActivityRow({
           onClick={onToggle}
           title={t(open ? "act.collapse" : "act.expand")}
           aria-expanded={open}
-          className="flex w-full items-center gap-1.5 rounded px-1.5 py-0.5 text-left text-[11.5px] text-deck-muted hover:bg-deck-hover"
+          className="grid w-full grid-cols-[2.6rem_2.25rem_1fr] items-center gap-1.5 rounded px-1.5 py-0.5 text-left text-[11.5px] text-deck-muted hover:bg-deck-hover"
         >
-          <span className="w-[2.6rem] shrink-0 text-[11px] tabular-nums">{clock(item.at)}</span>
-          <span className="shrink-0 text-[11px] text-deck-accent">{t("act.you")}</span>
+          <span className="text-[11px] tabular-nums">{clock(item.at)}</span>
+          <span className="text-[11px] text-deck-accent">{t("act.you")}</span>
           <span className="min-w-0 truncate">{item.target}</span>
         </button>
         {open && <FullText text={full} />}
@@ -106,7 +107,7 @@ function ActivityRow({
   }
   return (
     <li className="group rounded hover:bg-deck-hover">
-      <div className="grid grid-cols-[2.6rem_2.9rem_1fr_auto] items-center gap-1.5 px-1.5 py-0.5">
+      <div className="grid grid-cols-[2.6rem_2.25rem_1fr_auto] items-center gap-1.5 px-1.5 py-0.5">
         <span className="text-[11px] text-deck-muted tabular-nums">{clock(item.at)}</span>
         <span className="text-[11px] text-deck-muted">{t(KIND_LABEL[item.kind])}</span>
         <button
