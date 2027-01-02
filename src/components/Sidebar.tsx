@@ -29,7 +29,7 @@ import {
 } from "../lib/project";
 import type { Reply } from "../lib/replies";
 import type { ReviewDestination, ReviewMarks, ReviewTarget } from "../lib/review";
-import { clampSidebarWidth, toolbarLabels } from "../lib/sidebar";
+import { clampSidebarWidth, SIDEBAR_VIEWS, type SidebarView, toolbarLabels } from "../lib/sidebar";
 import type { ClaudeStatus } from "../lib/status";
 import type { Tab } from "../lib/tabs";
 import { ActivityPanel } from "./ActivityPanel";
@@ -40,14 +40,24 @@ import { ReplyPanel } from "./ReplyPanel";
 const GIT_POLL_MS = 5000;
 const DEBOUNCE_MS = 300;
 
-type View = "replies" | "activity" | "changes" | "handoff";
+const VIEWS: Record<SidebarView, { label: MessageKey; icon: LucideIcon }> = {
+  replies: { label: "side.tabReplies", icon: MessageSquareText },
+  activity: { label: "side.tabActivity", icon: Activity },
+  changes: { label: "side.tabChanges", icon: FileDiff },
+  handoff: { label: "side.tabHandoff", icon: NotebookPen },
+};
 
-const VIEWS: { id: View; label: MessageKey; icon: LucideIcon }[] = [
-  { id: "replies", label: "side.tabReplies", icon: MessageSquareText },
-  { id: "activity", label: "side.tabActivity", icon: Activity },
-  { id: "changes", label: "side.tabChanges", icon: FileDiff },
-  { id: "handoff", label: "side.tabHandoff", icon: NotebookPen },
-];
+/** 頂列字級（和 section 的 text-[11.5px] 一致），量字寬用。 */
+const TOOLBAR_FONT_PX = 11.5;
+let measureContext: CanvasRenderingContext2D | null = null;
+
+/** 這段字在頂列佔多寬（無條件進位）。 */
+function textWidth(text: string): number {
+  measureContext ??= document.createElement("canvas").getContext("2d");
+  if (!measureContext) return 0;
+  measureContext.font = `${TOOLBAR_FONT_PX}px ${getComputedStyle(document.body).fontFamily}`;
+  return Math.ceil(measureContext.measureText(text).width);
+}
 
 const ICON_BUTTON =
   "flex h-7 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-md px-1.5 text-deck-muted hover:bg-deck-hover hover:text-deck-text";
@@ -103,13 +113,28 @@ export function Sidebar({
   onResetWidth,
   onCollapse,
 }: Props) {
-  const [view, setView] = useState<View>("replies");
+  const [view, setView] = useState<SidebarView>("replies");
   const [dragging, setDragging] = useState(false);
   const dragCleanup = useRef<(() => void) | null>(null);
   const { id, path } = tab;
-  const labels = toolbarLabels(width, lang);
   // undefined：載入中；null：不是 git repo
   const [changes, setChanges] = useState<GitChange[] | null | undefined>(undefined);
+  const editorName =
+    editors?.length === 0 ? EDITOR_DOWNLOAD.label : (editor?.label ?? t("side.editor"));
+  const changeCount = changes?.length ?? 0;
+  const labels = toolbarLabels(
+    width,
+    {
+      replies: textWidth(t("side.tabReplies")),
+      activity: textWidth(t("side.tabActivity")),
+      changes: textWidth(t("side.tabChanges")),
+      handoff: textWidth(t("side.tabHandoff")),
+      finder: textWidth(keys("Finder")),
+      editor: textWidth(editorName),
+    },
+    // 至少留三位數，檔案數變動時才不會忽然展開或收合
+    textWidth(` · ${Math.max(changeCount, 100)}`),
+  );
   const [doc, setDoc] = useState<ProjectDoc | null>(null);
   // 全域 CLAUDE.md 有交接規則時不提示；確認前先當作有，避免按鈕閃一下
   const [globalProtocol, setGlobalProtocol] = useState(true);
@@ -238,12 +263,13 @@ export function Sidebar({
           }`}
         />
       </button>
-      {/* 頂列：左邊切換內容，右邊是「打開」類按鈕。窄的時候只有選中的分頁籤顯示字，越寬顯示越多 */}
+      {/* 頂列：左邊切換內容，右邊是「打開」類按鈕。窄的時候只有選中的分頁籤顯示字，變寬後依序展開 */}
       <section className="flex items-center gap-0.5 border-b border-deck-border px-1.5 py-1.5 text-[11.5px]">
-        {VIEWS.map(({ id: v, label, icon: Icon }) => {
+        {SIDEBAR_VIEWS.map((v) => {
+          const { label, icon: Icon } = VIEWS[v];
           const selected = view === v;
-          const labeled = selected || labels.tabs;
-          const count = v === "changes" ? (changes?.length ?? 0) : 0;
+          const labeled = selected || labels.has(v);
+          const count = v === "changes" ? changeCount : 0;
           const name =
             count > 0 ? `${t(label)} · ${t("side.changeCount", { n: count })}` : t(label);
           return (
@@ -262,8 +288,8 @@ export function Sidebar({
             >
               <Icon size={14} className="shrink-0" />
               {labeled && t(label)}
-              {labels.tabs && count > 0 && ` · ${count}`}
-              {!labels.tabs && count > 0 && (
+              {labels.has(v) && count > 0 && ` · ${count}`}
+              {!labels.has(v) && count > 0 && (
                 <span className="absolute top-1 right-0.5 h-1.5 w-1.5 rounded-full bg-deck-accent" />
               )}
               {v === "activity" && status === "running" && (
@@ -277,7 +303,7 @@ export function Sidebar({
           path={path}
           editors={editors}
           editor={editor}
-          labeled={labels.editor}
+          labeled={labels.has("editor")}
           onPick={onPickEditor}
         />
         <button
@@ -288,7 +314,7 @@ export function Sidebar({
           className={ICON_BUTTON}
         >
           <FolderOpen size={14} />
-          {labels.finder && keys("Finder")}
+          {labels.has("finder") && keys("Finder")}
         </button>
         <button
           type="button"

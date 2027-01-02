@@ -9,6 +9,7 @@ import {
   resizeSidebar,
   SIDEBAR_DEFAULT_MAX,
   SIDEBAR_MIN_WIDTH,
+  SIDEBAR_VIEWS,
   type SidebarState,
   sidebarVisible,
   toggleSidebar,
@@ -100,13 +101,34 @@ describe("sidebar width", () => {
     expect(parseSidebarWidth("265")).toBe(SIDEBAR_MIN_WIDTH);
   });
 
-  it("越寬顯示越多字：分頁籤、編輯器、Finder；英文要更寬", () => {
-    const none = { tabs: false, editor: false, finder: false };
-    expect(toolbarLabels(SIDEBAR_MIN_WIDTH, "zh-TW")).toEqual(none);
-    expect(toolbarLabels(SIDEBAR_DEFAULT_MAX, "zh-TW")).toEqual({ ...none, tabs: true });
-    expect(toolbarLabels(450, "zh-TW")).toEqual({ tabs: true, editor: true, finder: false });
-    expect(toolbarLabels(500, "zh-TW")).toEqual({ tabs: true, editor: true, finder: true });
-    expect(toolbarLabels(SIDEBAR_DEFAULT_MAX, "en")).toEqual(none);
-    expect(toolbarLabels(590, "en")).toEqual({ tabs: true, editor: true, finder: true });
+  describe("頂列顯示哪些字", () => {
+    const text = { replies: 25, activity: 42, changes: 48, handoff: 44, finder: 36, editor: 62 };
+    const at = (width: number) => [...toolbarLabels(width, text, 30)];
+
+    it("最窄時都只有圖示，變寬後依 Finder、編輯器、四個分頁籤的順序顯示", () => {
+      expect(at(SIDEBAR_MIN_WIDTH)).toEqual([]);
+      expect(at(330)).toEqual(["finder"]);
+      expect(at(395)).toEqual(["finder", "editor"]);
+      expect(at(900)).toEqual(["finder", "editor", "replies", "activity", "changes", "handoff"]);
+    });
+
+    it("越寬只會越多，而且不管選中哪個分頁籤都放得下", () => {
+      let before = 0;
+      for (let width = SIDEBAR_MIN_WIDTH; width <= 700; width++) {
+        const shown = toolbarLabels(width, text, 30);
+        expect(shown.size).toBeGreaterThanOrEqual(before);
+        before = shown.size;
+        for (const selected of SIDEBAR_VIEWS) {
+          const items = new Set([...shown, selected]);
+          const labels = [...items].reduce((sum, item) => sum + 4 + text[item], 0);
+          expect(232 + labels + (shown.has("changes") ? 30 : 0)).toBeLessThanOrEqual(width);
+        }
+      }
+    });
+
+    it("編輯器名稱短就早一點顯示", () => {
+      expect(toolbarLabels(360, { ...text, editor: 20 }, 30).has("editor")).toBe(true);
+      expect(toolbarLabels(360, text, 30).has("editor")).toBe(false);
+    });
   });
 });
