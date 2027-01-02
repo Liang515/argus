@@ -20,6 +20,8 @@ import { MarkdownView } from "./MarkdownView";
 import { StatusDot } from "./TabBar";
 
 const TIME_TICK_MS = 60 * 1000;
+/** 收合時只放指令開頭，避免把貼上的長文塞進 DOM。 */
+const PROMPT_PREVIEW_CHARS = 200;
 const MENU_WIDTH = 240;
 const MENU_FLIP_HEIGHT = 220;
 
@@ -27,10 +29,21 @@ function agentLabel(agent: string): string {
   return AGENTS[agent as AgentId]?.label ?? agent;
 }
 
-/** 側欄「回覆」：這個專案 agent 每輪做完時說的話，新的在上；最新一則預設展開。 */
+/** 「你：…」：使用者這一輪說的話，收合時只留開頭。 */
+function PromptLine({ text, className }: { text: string; className: string }) {
+  return (
+    <span className={`mt-0.5 text-deck-muted ${className}`}>
+      <span className="mr-1.5 text-[11px] text-deck-accent">{t("act.you")}</span>
+      {text}
+    </span>
+  );
+}
+
+/** 側欄「對話」：這個專案每一輪使用者說的話和 agent 的回覆，新的在上；最新一則預設展開。 */
 export function ReplyPanel({
   path,
   signal,
+  working,
   light,
   reviewTargets,
   reviewCurrent,
@@ -42,6 +55,8 @@ export function ReplyPanel({
   path: string;
   /** 有新回覆時會變，重新讀檔 */
   signal: number;
+  /** 目前分頁這一輪使用者說的話（還在進行，沒有回覆） */
+  working?: string;
   light: boolean;
   /** 可送去審查的同專案分頁（已排序，有 agent 在跑的在前） */
   reviewTargets: ReviewTarget[];
@@ -101,11 +116,20 @@ export function ReplyPanel({
   );
 
   if (replies === undefined) return null;
-  if (replies.length === 0) {
+  if (replies.length === 0 && !working) {
     return <p className="px-3 py-2 text-deck-muted">{t("reply.empty")}</p>;
   }
   return (
     <ul className="min-h-0 flex-1 space-y-1 overflow-y-auto px-2 py-1.5">
+      {working && (
+        <li className="min-w-0 rounded-md border border-deck-border/60 border-dashed px-2.5 py-1.5">
+          <span className="flex items-center gap-1.5 text-[11px] text-deck-muted">
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-status-running" />
+            {t("reply.working")}
+          </span>
+          <PromptLine text={working} className="line-clamp-2" />
+        </li>
+      )}
       {replies.map((r) => {
         const expanded = open === r.id;
         return (
@@ -121,6 +145,12 @@ export function ReplyPanel({
                 <span>{agentLabel(r.agent)}</span>
                 <span title={new Date(r.at).toLocaleString()}>{relativeTime(r.at, now)}</span>
               </span>
+              {!expanded && r.prompt && (
+                <PromptLine
+                  text={r.prompt.slice(0, PROMPT_PREVIEW_CHARS)}
+                  className="block truncate"
+                />
+              )}
               {!expanded && (
                 <span className="mt-0.5 line-clamp-2 text-deck-text">{excerpts[r.id]}</span>
               )}
@@ -128,6 +158,12 @@ export function ReplyPanel({
             </button>
             {expanded && (
               <div className="min-w-0 border-t border-deck-border/60 px-2.5 py-2 select-text">
+                {r.prompt && (
+                  <div className="mb-2 max-h-40 overflow-y-auto rounded bg-deck-bg px-2 py-1.5 break-words whitespace-pre-wrap">
+                    <span className="mr-1.5 text-[11px] text-deck-accent">{t("act.you")}</span>
+                    {r.prompt}
+                  </div>
+                )}
                 <div className="mb-2 flex items-center justify-between gap-2 select-none">
                   <ReviewMenuButton
                     reply={r}

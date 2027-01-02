@@ -10,6 +10,7 @@ import {
   SIDEBAR_DEFAULT_MAX,
   SIDEBAR_MIN_WIDTH,
   type SidebarState,
+  showAllTabLabels,
   sidebarVisible,
   toggleSidebar,
 } from "./sidebar";
@@ -64,7 +65,7 @@ describe("sidebar", () => {
 });
 
 describe("sidebar width", () => {
-  it("未手動調整時依視窗比例落在 260–420px", () => {
+  it("未手動調整時依視窗比例落在 288–420px", () => {
     expect(defaultSidebarWidth(900)).toBe(SIDEBAR_MIN_WIDTH);
     expect(defaultSidebarWidth(1440)).toBe(374);
     expect(defaultSidebarWidth(2000)).toBe(SIDEBAR_DEFAULT_MAX);
@@ -94,6 +95,16 @@ describe("sidebar width", () => {
     expect(parseSidebarWidth("abc")).toBeNull();
     expect(parseSidebarWidth("NaN")).toBeNull();
     expect(parseSidebarWidth("Infinity")).toBeNull();
-    expect(parseSidebarWidth(String(SIDEBAR_MIN_WIDTH - 1))).toBeNull();
+    expect(parseSidebarWidth("259")).toBeNull();
+    // 舊版存的 260–287 拉到新下限，不退回預設
+    expect(parseSidebarWidth("265")).toBe(SIDEBAR_MIN_WIDTH);
+  });
+
+  it("夠寬才全部顯示字，英文要更寬；最窄時一律只顯示選中的", () => {
+    expect(showAllTabLabels(SIDEBAR_MIN_WIDTH, "zh-TW")).toBe(false);
+    expect(showAllTabLabels(SIDEBAR_MIN_WIDTH, "en")).toBe(false);
+    expect(showAllTabLabels(SIDEBAR_DEFAULT_MAX, "zh-TW")).toBe(true);
+    expect(showAllTabLabels(SIDEBAR_DEFAULT_MAX, "en")).toBe(false);
+    expect(showAllTabLabels(460, "en")).toBe(true);
   });
 });

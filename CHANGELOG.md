@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Old
 
 ## [Unreleased]
 
+### Added
+
+- **Your message next to each reply**: the sidebar's Replies view is now **Chat**. Each card shows what you asked together with the agent's reply, and a turn in progress appears at the top. Replies saved by earlier versions have no message. Your messages are stored with the replies in `~/.argus/replies/`, only on this computer.
+
+### Changed
+
+- **One-row sidebar header**: the four views and the editor, Finder and hide buttons now share one row. When the sidebar is narrow, only the selected view shows its name; the others show icons with tooltips.
+- **Activity is grouped by turn**: your messages are now headings, with the agent's steps listed under each one.
+
 ## [0.2.12] - 2026-12-31
 
 ### Changed

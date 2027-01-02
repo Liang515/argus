@@ -3,8 +3,12 @@ export const NARROW_WIDTH = 900;
 /** 視窗比這窄時，頂列按鈕再收一級（只留圖示），把空間留給分頁。 */
 export const TIGHT_WIDTH = 600;
 
-/** 側欄最窄寬度（容納頂部按鈕與四個分頁籤）。 */
-export const SIDEBAR_MIN_WIDTH = 260;
+/** 側欄最窄寬度：頂列放得下四個分頁籤（選中的有字、其他只有圖示）和右邊三顆按鈕。 */
+export const SIDEBAR_MIN_WIDTH = 288;
+/** 舊版的下限：以前存的寬度可能落在這裡到新下限之間。 */
+const LEGACY_MIN_WIDTH = 260;
+/** 側欄至少這麼寬，四個分頁籤才全部顯示字；英文字比較長。 */
+const ALL_LABELS_WIDTH = { "zh-TW": 380, en: 460 } as const;
 /** 未手動調整時的預設上限（相當於先前的 clamp(260px, 26%, 420px)）。 */
 export const SIDEBAR_DEFAULT_MAX = 420;
 export const SIDEBAR_DEFAULT_RATIO = 0.26;
@@ -40,7 +44,7 @@ export function resizeSidebar(s: SidebarState, width: number): SidebarState {
   return { ...s, narrow, peek: false };
 }
 
-/** 沒手動調過寬度時的預設寬度：隨視窗比例縮放，落在 260–420px。 */
+/** 沒手動調過寬度時的預設寬度：隨視窗比例縮放，落在 288–420px。 */
 export function defaultSidebarWidth(windowWidth: number): number {
   return Math.round(
     Math.min(SIDEBAR_DEFAULT_MAX, Math.max(SIDEBAR_MIN_WIDTH, windowWidth * SIDEBAR_DEFAULT_RATIO)),
@@ -62,10 +66,15 @@ export function clampSidebarWidth(preferred: number | null, windowWidth: number)
   return Math.round(Math.min(max, Math.max(SIDEBAR_MIN_WIDTH, target)));
 }
 
-/** 解析存在 localStorage 的寬度；壞掉或小於下限就退回預設（null）。 */
+/** 頂列的分頁籤要不要全部顯示字；放不下時只有選中的顯示。 */
+export function showAllTabLabels(width: number, lang: keyof typeof ALL_LABELS_WIDTH): boolean {
+  return width >= ALL_LABELS_WIDTH[lang];
+}
+
+/** 解析存在 localStorage 的寬度；壞掉或小於舊版下限就退回預設（null），舊下限到新下限之間的拉到新下限。 */
 export function parseSidebarWidth(raw: string | null): number | null {
   if (!raw) return null;
   const n = Number(raw);
-  if (!Number.isFinite(n) || n < SIDEBAR_MIN_WIDTH) return null;
-  return Math.round(n);
+  if (!Number.isFinite(n) || n < LEGACY_MIN_WIDTH) return null;
+  return Math.max(SIDEBAR_MIN_WIDTH, Math.round(n));
 }

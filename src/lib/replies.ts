@@ -1,4 +1,4 @@
-/** 側欄「回覆」：agent 每輪做完時對使用者說的話（後端 replies.rs 存檔）。 */
+/** 側欄「對話」：使用者每輪說的話，和 agent 做完時的回覆（後端 replies.rs 存檔）。 */
 
 export interface Reply {
   id: string;
@@ -8,6 +8,8 @@ export interface Reply {
   session?: string;
   /** 寫這則回覆的分頁 id；送去審查時不列出原分頁（舊版存的回覆沒有這個欄位） */
   tab?: string;
+  /** 使用者這一輪說的話（舊版存的、背景工作通知引發的回覆沒有） */
+  prompt?: string;
   /** 完整回覆（Markdown） */
   text: string;
 }

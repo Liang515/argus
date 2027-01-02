@@ -20,6 +20,8 @@ pub const PROJECT_ENV: &str = "ARGUS_PROJECT";
 pub const MAX_REPLIES: usize = 20;
 /// 一則回覆最多存多少位元組，超過就截斷。
 pub const MAX_REPLY_BYTES: usize = 64 * 1024;
+/// 使用者這輪的指令最多存多少位元組（可能貼了很長的內容）。
+pub const MAX_PROMPT_BYTES: usize = 8 * 1024;
 /// 沒有 `last_assistant_message` 時從對話紀錄找，只讀檔案最後這一段。
 const TRANSCRIPT_TAIL: u64 = 4 * 1024 * 1024;
 /// 分頁互審暫存檔保留時間（超過一天在下次寫入時順手清掉）。
@@ -39,6 +41,9 @@ pub struct Reply {
     /// 寫這則回覆的 Argus 分頁 id（[`crate::hook::TAB_ENV`]）：送去審查時不列出原分頁，避免自我審查。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tab: Option<String>,
+    /// 使用者這一輪說的話；舊版存的、背景工作通知引發的回覆，或在紀錄裡找不到時沒有。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<String>,
     pub text: String,
 }
 
@@ -144,10 +149,104 @@ fn last_assistant_in_transcript(path: &Path) -> Option<String> {
     })
 }
 
+/// 訊息內容的文字：字串，或文字區塊陣列。工具結果不是使用者說的話，回傳 None。
+fn message_text(content: &Value) -> Option<String> {
+    if let Some(text) = content.as_str() {
+        return Some(text.to_string());
+    }
+    let parts = content.as_array()?;
+    let kind = |c: &Value, k: &str| c.get("type").and_then(Value::as_str) == Some(k);
+    if parts.iter().any(|c| kind(c, "tool_result")) {
+        return None;
+    }
+    let texts: Vec<&str> = parts
+        .iter()
+        .filter(|c| kind(c, "text"))
+        .filter_map(|c| c.get("text").and_then(Value::as_str))
+        .collect();
+    Some(texts.join("\n"))
+}
+
+/// `<tag>內容</tag>` 裡的內容（第一組）。
+fn tag_content<'a>(text: &'a str, tag: &str) -> Option<&'a str> {
+    let open = format!("<{tag}>");
+    let rest = &text[text.find(&open)? + open.len()..];
+    Some(rest[..rest.find(&format!("</{tag}>"))?].trim())
+}
+
+/// 對話紀錄裡的一則使用者訊息還原成使用者打的字；不是使用者說的話（`!` 指令與輸出、中斷記號）回傳 None。
+fn clean_claude_prompt(text: &str) -> Option<String> {
+    const REMINDER: &str = "<system-reminder>";
+    const REMINDER_END: &str = "</system-reminder>";
+    let mut rest = text.trim();
+    while rest.starts_with(REMINDER) {
+        rest = rest[rest.find(REMINDER_END)? + REMINDER_END.len()..].trim_start();
+    }
+    if rest.starts_with("<command-name>") || rest.starts_with("<command-message>") {
+        let name = tag_content(rest, "command-name")?;
+        let args = tag_content(rest, "command-args").unwrap_or_default();
+        return Some(format!("{name} {args}").trim().to_string());
+    }
+    let internal = ["<local-command-", "<bash-", "[Request interrupted"];
+    (!rest.is_empty() && !internal.iter().any(|p| rest.starts_with(p))).then(|| rest.to_string())
+}
+
+/// Claude Code 對話紀錄裡這一輪使用者說的話：往回找到開始這一輪的訊息，執行中補送的訊息接在後面。
+/// 這一輪若是背景工作通知引發的，只算補送的訊息，避免把更早的指令掛到這則回覆上。
+fn claude_prompt_in_transcript(path: &Path) -> Option<String> {
+    let text = read_tail(path)?;
+    let mut parts = Vec::new();
+    for line in text.lines().rev() {
+        // 對話紀錄可能有好幾 MB，先用字串篩掉不相干的行再解析
+        if !line.contains("\"user\"") && !line.contains("\"queued_command\"") {
+            continue;
+        }
+        let Ok(v) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        let flag = |key: &str| v.get(key).and_then(Value::as_bool) == Some(true);
+        if flag("isMeta") || flag("isSidechain") || flag("isCompactSummary") {
+            continue;
+        }
+        let kind = |p: &str| v.pointer(p).and_then(Value::as_str);
+        let (content, starts_turn) = match kind("/type") {
+            Some("user") => (v.pointer("/message/content"), true),
+            Some("attachment") if kind("/attachment/type") == Some("queued_command") => {
+                (v.pointer("/attachment/prompt"), false)
+            }
+            _ => continue,
+        };
+        let Some(raw) = content.and_then(message_text) else {
+            continue;
+        };
+        let typed = crate::activity::typed_prompt(&raw);
+        if let Some(prompt) = clean_claude_prompt(typed) {
+            parts.push(prompt);
+        } else if !(typed.is_empty() && raw.contains("<task-notification>")) {
+            continue;
+        }
+        if starts_turn {
+            break;
+        }
+    }
+    parts.reverse();
+    (!parts.is_empty()).then(|| parts.join("\n\n"))
+}
+
+/// agy 把使用者的話包在 `<USER_REQUEST>` 裡，後面接環境資訊；沒有包的就是原文。
+fn clean_agy_prompt(content: &str) -> Option<String> {
+    let text = match content.find("<USER_REQUEST>") {
+        Some(_) => tag_content(content, "USER_REQUEST")?,
+        None => content.trim(),
+    };
+    (!text.is_empty() && !text.starts_with("<ADDITIONAL_METADATA>")).then(|| text.to_string())
+}
+
 /// agy 對話紀錄（`transcript_full.jsonl`／`transcript.jsonl`）本輪最後一則有文字的回覆。
 /// 若傳入精簡版 `transcript.jsonl`，優先改讀同目錄未截斷的 `transcript_full.jsonl`；
 /// 往回掃到 `USER_INPUT` 就停，避免本輪沒回覆時重複存到上一輪的話。
-fn last_agy_reply_in_transcript(path: &Path) -> Option<String> {
+/// 回傳（回覆, 使用者這輪說的話）。
+fn last_agy_reply_in_transcript(path: &Path) -> Option<(String, Option<String>)> {
     let target = if path.file_name().and_then(|n| n.to_str()) == Some("transcript.jsonl") {
         let full = path.with_file_name("transcript_full.jsonl");
         if full.is_file() {
@@ -159,23 +258,27 @@ fn last_agy_reply_in_transcript(path: &Path) -> Option<String> {
         path.to_path_buf()
     };
     let text = read_tail(&target)?;
+    let mut reply = None;
     for line in text.lines().rev() {
         let Ok(v) = serde_json::from_str::<Value>(line) else {
             continue;
         };
         match v.get("type").and_then(Value::as_str) {
-            Some("USER_INPUT") => return None,
-            Some("PLANNER_RESPONSE") => {
+            Some("USER_INPUT") => {
+                let prompt = v.get("content").and_then(Value::as_str);
+                return reply.map(|r| (r, prompt.and_then(clean_agy_prompt)));
+            }
+            Some("PLANNER_RESPONSE") if reply.is_none() => {
                 if let Some(content) = v.get("content").and_then(Value::as_str)
                     && !content.trim().is_empty()
                 {
-                    return Some(content.to_string());
+                    reply = Some(content.to_string());
                 }
             }
             _ => {}
         }
     }
-    None
+    reply.map(|r| (r, None))
 }
 
 fn now_ms() -> u64 {
@@ -197,6 +300,7 @@ fn save_reply(
     tab: Option<String>,
     agent: &str,
     session: Option<String>,
+    prompt: Option<String>,
     text: &str,
 ) -> Option<String> {
     let trimmed = text.trim();
@@ -210,6 +314,9 @@ fn save_reply(
         agent: agent.into(),
         session,
         tab,
+        prompt: prompt
+            .map(|p| clip_bytes(p.trim(), MAX_PROMPT_BYTES))
+            .filter(|p| !p.is_empty()),
         text: clip_bytes(trimmed, MAX_REPLY_BYTES),
     };
     append(dir, project, &reply).ok()?;
@@ -229,13 +336,13 @@ pub fn record_from_value(dir: &Path, v: &Value, origin: &ReplyOrigin) -> Option<
             return None;
         }
         let transcript = v.get("transcriptPath").and_then(Value::as_str)?;
-        let text = last_agy_reply_in_transcript(Path::new(transcript))?;
+        let (text, prompt) = last_agy_reply_in_transcript(Path::new(transcript))?;
         let session = v
             .get("conversationId")
             .and_then(Value::as_str)
             .filter(|s| !s.trim().is_empty())
             .map(str::to_string);
-        return save_reply(dir, project, origin.tab(), "agy", session, &text);
+        return save_reply(dir, project, origin.tab(), "agy", session, prompt, &text);
     }
     if v.get("hook_event_name").and_then(Value::as_str) != Some("Stop") {
         return None;
@@ -253,7 +360,11 @@ pub fn record_from_value(dir: &Path, v: &Value, origin: &ReplyOrigin) -> Option<
         .get("session_id")
         .and_then(Value::as_str)
         .map(str::to_string);
-    save_reply(dir, project, origin.tab(), "claude", session, &text)
+    let prompt = v
+        .get("transcript_path")
+        .and_then(Value::as_str)
+        .and_then(|p| claude_prompt_in_transcript(Path::new(p)));
+    save_reply(dir, project, origin.tab(), "claude", session, prompt, &text)
 }
 
 /// 從 Codex `notify` 的 `agent-turn-complete` 資料存一則回覆。
@@ -270,7 +381,8 @@ pub fn record_codex_value(dir: &Path, v: &Value, origin: &ReplyOrigin) -> Option
         .and_then(Value::as_str)
         .filter(|s| !s.trim().is_empty())
         .map(str::to_string);
-    save_reply(dir, project, origin.tab(), "codex", session, text)
+    let prompt = crate::activity::codex_prompt_text(v);
+    save_reply(dir, project, origin.tab(), "codex", session, prompt, text)
 }
 
 #[cfg(test)]
@@ -603,6 +715,121 @@ mod tests {
         );
     }
 
+    fn claude_prompt(lines: &[Value]) -> Option<String> {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("t.jsonl");
+        let text: Vec<String> = lines.iter().map(Value::to_string).collect();
+        fs::write(&path, text.join("\n")).unwrap();
+        claude_prompt_in_transcript(&path)
+    }
+
+    fn user(content: impl Into<Value>) -> Value {
+        json!({"type": "user", "message": {"role": "user", "content": content.into()}})
+    }
+
+    fn queued(prompt: &str) -> Value {
+        json!({"type": "attachment", "attachment": {"type": "queued_command", "prompt": prompt}})
+    }
+
+    const NOTE: &str = "<task-notification>\n<task-id>x</task-id>\n</task-notification>";
+
+    #[test]
+    fn claude_prompt_skips_what_the_user_did_not_type() {
+        let tool_result = user(json!([{"type": "tool_result", "content": "輸出"}]));
+        let mut meta = user("系統說明");
+        meta["isMeta"] = json!(true);
+        let mut side = user("子代理任務");
+        side["isSidechain"] = json!(true);
+        let mut summary = user("This session is being continued");
+        summary["isCompactSummary"] = json!(true);
+        let lines = [
+            user("舊問題"),
+            user(json!([{"type": "image"}, {"type": "text", "text": "[Image #1] 新問題"}])),
+            tool_result,
+            meta,
+            side,
+            summary,
+            user("<bash-input>cat secret</bash-input>"),
+            user("<bash-stdout>secret</bash-stdout>"),
+            user("<local-command-stdout>ok</local-command-stdout>"),
+            queued(NOTE),
+        ];
+        assert_eq!(claude_prompt(&lines).as_deref(), Some("[Image #1] 新問題"));
+        assert_eq!(claude_prompt(&lines[2..]), None);
+    }
+
+    #[test]
+    fn claude_prompt_includes_messages_sent_while_working() {
+        let lines = [
+            user("舊的"),
+            user("先做 A"),
+            queued("再做 B"),
+            queued("還有 C"),
+        ];
+        assert_eq!(
+            claude_prompt(&lines).as_deref(),
+            Some("先做 A\n\n再做 B\n\n還有 C")
+        );
+    }
+
+    #[test]
+    fn claude_prompt_is_empty_for_background_notifications() {
+        assert_eq!(claude_prompt(&[user("舊問題"), user(NOTE)]), None);
+        assert_eq!(
+            claude_prompt(&[user("舊問題"), user(NOTE), queued("補一句")]).as_deref(),
+            Some("補一句")
+        );
+        assert_eq!(
+            claude_prompt(&[user(format!("{NOTE}\n繼續做"))]).as_deref(),
+            Some("繼續做")
+        );
+    }
+
+    #[test]
+    fn claude_prompt_restores_slash_commands() {
+        let goal = "<command-name>/goal</command-name>\n  <command-message>goal</command-message>\n  <command-args>全部做完</command-args>";
+        assert_eq!(
+            claude_prompt(&[user(goal)]).as_deref(),
+            Some("/goal 全部做完")
+        );
+        let review = "<command-message>cross-review</command-message>\n<command-name>/cross-review</command-name>";
+        assert_eq!(
+            claude_prompt(&[user(review)]).as_deref(),
+            Some("/cross-review")
+        );
+        let wrapped = "<system-reminder>\n說明\n</system-reminder>\n你好";
+        assert_eq!(claude_prompt(&[user(wrapped)]).as_deref(), Some("你好"));
+    }
+
+    #[test]
+    fn stores_the_prompt_with_the_reply_and_reads_old_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = tempfile::tempdir().unwrap();
+        let path = project.path().to_string_lossy().into_owned();
+        let transcript = dir.path().join("t.jsonl");
+        let long = "字".repeat(MAX_PROMPT_BYTES);
+        fs::write(&transcript, user(long).to_string()).unwrap();
+        let store = dir.path().join("replies");
+        create_private_dir(&store).unwrap();
+        fs::write(
+            file_for(&store, &path),
+            "{\"id\":\"old\",\"at\":1,\"agent\":\"claude\",\"text\":\"舊版存的\"}\n",
+        )
+        .unwrap();
+        let payload = json!({
+            "hook_event_name": "Stop",
+            "cwd": project.path(),
+            "transcript_path": transcript,
+            "last_assistant_message": "好",
+        });
+        record_from_payload(&store, &payload.to_string()).unwrap();
+        let listed = list(&store, &path);
+        let prompt = listed[0].prompt.as_deref().unwrap();
+        assert!(prompt.len() <= MAX_PROMPT_BYTES && prompt.ends_with('…'));
+        assert_eq!(listed[1].text, "舊版存的");
+        assert_eq!(listed[1].prompt, None);
+    }
+
     #[test]
     fn ignores_other_events_and_empty_replies() {
         let dir = tempfile::tempdir().unwrap();
@@ -697,6 +924,7 @@ mod tests {
         assert_eq!(listed[0].agent, "codex");
         assert_eq!(listed[0].session.as_deref(), Some("thr-42"));
         assert_eq!(listed[0].text, "已經修好了。");
+        assert_eq!(listed[0].prompt.as_deref(), Some("幫我看一下"));
         assert_eq!(listed[0].tab.as_deref(), Some("tab-c"));
 
         // 其他事件或空白回覆不存
@@ -726,7 +954,7 @@ mod tests {
         let lines = [
             json!({"step_index": 0, "type": "USER_INPUT", "content": "第一題"}),
             json!({"step_index": 1, "type": "PLANNER_RESPONSE", "content": "第一題回覆"}),
-            json!({"step_index": 2, "type": "USER_INPUT", "content": "第二題"}),
+            json!({"step_index": 2, "type": "USER_INPUT", "content": "<USER_REQUEST>\n第二題\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\n時間\n</ADDITIONAL_METADATA>"}),
             json!({"step_index": 3, "type": "PLANNER_RESPONSE", "tool_calls": [{"name": "read_file"}]}),
             json!({"step_index": 4, "type": "GENERIC", "content": "tool output"}),
             json!({"step_index": 5, "type": "PLANNER_RESPONSE", "content": "第二題完整回覆"}),
@@ -762,6 +990,7 @@ mod tests {
         assert_eq!(listed[0].agent, "agy");
         assert_eq!(listed[0].session.as_deref(), Some("conv-1"));
         assert_eq!(listed[0].text, "第二題完整回覆");
+        assert_eq!(listed[0].prompt.as_deref(), Some("第二題"));
 
         // 使用者取消的回合不存
         let canceled = json!({
