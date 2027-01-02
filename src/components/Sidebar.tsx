@@ -277,47 +277,53 @@ export function Sidebar({
       </button>
       {/* 頂列：左邊切換內容，右邊是「打開」類按鈕。窄的時候只有選中的分頁籤顯示字，變寬後先展開右邊，再一起展開分頁籤 */}
       <section className="flex items-center gap-0.5 border-b border-deck-border px-1.5 py-1.5 text-[11.5px]">
-        {SIDEBAR_VIEWS.map((v) => {
-          const { label, icon: Icon } = VIEWS[v];
-          const selected = view === v;
-          const labeled = selected || labels.has(v);
-          const count = v === "changes" ? changeCount : 0;
-          const note =
-            count > 0
-              ? t("side.changeCount", { n: count })
-              : v === "replies" && newReply
-                ? t("side.newReply")
-                : "";
-          const name = note ? `${t(label)} · ${note}` : t(label);
-          return (
-            <button
-              key={v}
-              type="button"
-              aria-label={name}
-              aria-pressed={selected}
-              title={name}
-              onClick={() => setView(v)}
-              className={`relative flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 ${
-                selected
-                  ? "bg-deck-hover text-deck-text shadow-[inset_0_0_0_1px_var(--color-deck-border)]"
-                  : "text-deck-muted hover:bg-deck-hover hover:text-deck-text"
-              }`}
-            >
-              <Icon size={14} className="shrink-0" />
-              {labeled && t(label)}
-              {labels.has(v) && count > 0 && ` · ${count}`}
-              {!labels.has(v) && count > 0 && (
-                <span className="absolute top-1 right-0.5 h-1.5 w-1.5 rounded-full bg-deck-accent" />
-              )}
-              {v === "replies" && newReply && (
-                <span className="absolute top-1 right-0.5 h-1.5 w-1.5 rounded-full bg-status-done" />
-              )}
-              {v === "activity" && status === "running" && (
-                <span className="absolute top-1 right-0.5 h-1.5 w-1.5 animate-pulse rounded-full bg-status-running" />
-              )}
-            </button>
-          );
-        })}
+        {/* 多的空間平均分給四個分頁籤；設上限，側欄很寬時才不會散太開 */}
+        <div className="flex max-w-[24rem] grow items-center gap-0.5">
+          {SIDEBAR_VIEWS.map((v) => {
+            const { label, icon: Icon } = VIEWS[v];
+            const selected = view === v;
+            const labeled = selected || labels.has(v);
+            const count = v === "changes" ? changeCount : 0;
+            const note =
+              count > 0
+                ? t("side.changeCount", { n: count })
+                : v === "replies" && newReply
+                  ? t("side.newReply")
+                  : "";
+            const name = note ? `${t(label)} · ${note}` : t(label);
+            return (
+              <button
+                key={v}
+                type="button"
+                aria-label={name}
+                aria-pressed={selected}
+                title={name}
+                onClick={() => setView(v)}
+                className={`flex h-7 shrink-0 grow items-center justify-center whitespace-nowrap rounded-md px-1.5 ${
+                  selected
+                    ? "bg-deck-hover text-deck-text shadow-[inset_0_0_0_1px_var(--color-deck-border)]"
+                    : "text-deck-muted hover:bg-deck-hover hover:text-deck-text"
+                }`}
+              >
+                {/* 小圓點跟著圖示和字，不跟著變寬的按鈕邊緣 */}
+                <span className="relative flex items-center gap-1">
+                  <Icon size={14} className="shrink-0" />
+                  {labeled && t(label)}
+                  {labels.has(v) && count > 0 && ` · ${count}`}
+                  {!labels.has(v) && count > 0 && (
+                    <span className="absolute -top-0.5 -right-1 h-1.5 w-1.5 rounded-full bg-deck-accent" />
+                  )}
+                  {v === "replies" && newReply && (
+                    <span className="absolute -top-0.5 -right-1 h-1.5 w-1.5 rounded-full bg-status-done" />
+                  )}
+                  {v === "activity" && status === "running" && (
+                    <span className="absolute -top-0.5 -right-1 h-1.5 w-1.5 animate-pulse rounded-full bg-status-running" />
+                  )}
+                </span>
+              </button>
+            );
+          })}
+        </div>
         <span className="mr-0.5 ml-auto h-4 w-px shrink-0 bg-deck-border" />
         <EditorButton
           path={path}
