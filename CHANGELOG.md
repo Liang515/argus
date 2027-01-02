@@ -12,7 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Old
 
 ### Changed
 
-- **One-row sidebar header**: the four views and the editor, Finder and hide buttons now share one row. When the sidebar is narrow, only the selected view shows its name; the others show icons with tooltips.
+- **One-row sidebar header**: the four views and the editor, Finder and hide buttons now share one row. When the sidebar is narrow, only the selected view shows its name; the rest show icons with tooltips, and their names appear as you widen it.
 - **Activity is grouped by turn**: your messages are now headings, with the agent's steps listed under each one.
 
 ## [0.2.12] - 2026-12-31

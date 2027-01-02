@@ -7,8 +7,11 @@ export const TIGHT_WIDTH = 600;
 export const SIDEBAR_MIN_WIDTH = 288;
 /** 舊版的下限：以前存的寬度可能落在這裡到新下限之間。 */
 const LEGACY_MIN_WIDTH = 260;
-/** 側欄至少這麼寬，四個分頁籤才全部顯示字；英文字比較長。 */
-const ALL_LABELS_WIDTH = { "zh-TW": 380, en: 460 } as const;
+/** 頂列各部分從多寬開始顯示字：先四個分頁籤，再編輯器名稱，最後 Finder；英文字比較長。 */
+const LABEL_WIDTHS = {
+  "zh-TW": { tabs: 380, editor: 450, finder: 500 },
+  en: { tabs: 460, editor: 520, finder: 590 },
+} as const;
 /** 未手動調整時的預設上限（相當於先前的 clamp(260px, 26%, 420px)）。 */
 export const SIDEBAR_DEFAULT_MAX = 420;
 export const SIDEBAR_DEFAULT_RATIO = 0.26;
@@ -66,9 +69,10 @@ export function clampSidebarWidth(preferred: number | null, windowWidth: number)
   return Math.round(Math.min(max, Math.max(SIDEBAR_MIN_WIDTH, target)));
 }
 
-/** 頂列的分頁籤要不要全部顯示字；放不下時只有選中的顯示。 */
-export function showAllTabLabels(width: number, lang: keyof typeof ALL_LABELS_WIDTH): boolean {
-  return width >= ALL_LABELS_WIDTH[lang];
+/** 頂列哪些部分要顯示字（tabs：四個分頁籤全部顯示；放不下時只有選中的顯示）。 */
+export function toolbarLabels(width: number, lang: keyof typeof LABEL_WIDTHS) {
+  const min = LABEL_WIDTHS[lang];
+  return { tabs: width >= min.tabs, editor: width >= min.editor, finder: width >= min.finder };
 }
 
 /** 解析存在 localStorage 的寬度；壞掉或小於舊版下限就退回預設（null），舊下限到新下限之間的拉到新下限。 */

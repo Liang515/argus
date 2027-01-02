@@ -29,7 +29,7 @@ import {
 } from "../lib/project";
 import type { Reply } from "../lib/replies";
 import type { ReviewDestination, ReviewMarks, ReviewTarget } from "../lib/review";
-import { clampSidebarWidth, showAllTabLabels } from "../lib/sidebar";
+import { clampSidebarWidth, toolbarLabels } from "../lib/sidebar";
 import type { ClaudeStatus } from "../lib/status";
 import type { Tab } from "../lib/tabs";
 import { ActivityPanel } from "./ActivityPanel";
@@ -50,7 +50,7 @@ const VIEWS: { id: View; label: MessageKey; icon: LucideIcon }[] = [
 ];
 
 const ICON_BUTTON =
-  "flex h-7 shrink-0 items-center justify-center rounded-md px-1.5 text-deck-muted hover:bg-deck-hover hover:text-deck-text";
+  "flex h-7 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-md px-1.5 text-deck-muted hover:bg-deck-hover hover:text-deck-text";
 
 interface Props {
   tab: Tab;
@@ -107,7 +107,7 @@ export function Sidebar({
   const [dragging, setDragging] = useState(false);
   const dragCleanup = useRef<(() => void) | null>(null);
   const { id, path } = tab;
-  const allLabels = showAllTabLabels(width, lang);
+  const labels = toolbarLabels(width, lang);
   // undefined：載入中；null：不是 git repo
   const [changes, setChanges] = useState<GitChange[] | null | undefined>(undefined);
   const [doc, setDoc] = useState<ProjectDoc | null>(null);
@@ -238,11 +238,11 @@ export function Sidebar({
           }`}
         />
       </button>
-      {/* 頂列：左邊切換內容，右邊是「打開」類按鈕。窄的時候只有選中的分頁籤顯示字 */}
+      {/* 頂列：左邊切換內容，右邊是「打開」類按鈕。窄的時候只有選中的分頁籤顯示字，越寬顯示越多 */}
       <section className="flex items-center gap-0.5 border-b border-deck-border px-1.5 py-1.5 text-[11.5px]">
         {VIEWS.map(({ id: v, label, icon: Icon }) => {
           const selected = view === v;
-          const labeled = selected || allLabels;
+          const labeled = selected || labels.tabs;
           const count = v === "changes" ? (changes?.length ?? 0) : 0;
           const name =
             count > 0 ? `${t(label)} · ${t("side.changeCount", { n: count })}` : t(label);
@@ -262,8 +262,8 @@ export function Sidebar({
             >
               <Icon size={14} className="shrink-0" />
               {labeled && t(label)}
-              {allLabels && count > 0 && ` · ${count}`}
-              {!allLabels && count > 0 && (
+              {labels.tabs && count > 0 && ` · ${count}`}
+              {!labels.tabs && count > 0 && (
                 <span className="absolute top-1 right-0.5 h-1.5 w-1.5 rounded-full bg-deck-accent" />
               )}
               {v === "activity" && status === "running" && (
@@ -273,7 +273,13 @@ export function Sidebar({
           );
         })}
         <span className="mr-0.5 ml-auto h-4 w-px shrink-0 bg-deck-border" />
-        <EditorButton path={path} editors={editors} editor={editor} onPick={onPickEditor} />
+        <EditorButton
+          path={path}
+          editors={editors}
+          editor={editor}
+          labeled={labels.editor}
+          onPick={onPickEditor}
+        />
         <button
           type="button"
           aria-label={t("side.openWith", { app: keys("Finder") })}
@@ -282,6 +288,7 @@ export function Sidebar({
           className={ICON_BUTTON}
         >
           <FolderOpen size={14} />
+          {labels.finder && keys("Finder")}
         </button>
         <button
           type="button"
@@ -364,11 +371,14 @@ function EditorButton({
   path,
   editors,
   editor,
+  labeled,
   onPick,
 }: {
   path: string;
   editors: EditorInfo[] | null;
   editor: EditorInfo | null;
+  /** 夠寬：圖示旁顯示編輯器名稱 */
+  labeled: boolean;
   onPick: (id: string) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -403,6 +413,7 @@ function EditorButton({
         className={`${ICON_BUTTON} opacity-50`}
       >
         <Download size={14} />
+        {labeled && EDITOR_DOWNLOAD.label}
       </button>
     );
   }
@@ -420,6 +431,7 @@ function EditorButton({
         className={`${ICON_BUTTON} ${choices.length > 1 ? "rounded-r-none pr-0.5" : ""}`}
       >
         <Code2 size={14} />
+        {labeled && label}
       </button>
       {choices.length > 1 && (
         <button

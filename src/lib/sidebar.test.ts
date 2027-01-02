@@ -10,9 +10,9 @@ import {
   SIDEBAR_DEFAULT_MAX,
   SIDEBAR_MIN_WIDTH,
   type SidebarState,
-  showAllTabLabels,
   sidebarVisible,
   toggleSidebar,
+  toolbarLabels,
 } from "./sidebar";
 
 const wide = (pref: boolean): SidebarState => ({ pref, narrow: false, peek: false });
@@ -100,11 +100,13 @@ describe("sidebar width", () => {
     expect(parseSidebarWidth("265")).toBe(SIDEBAR_MIN_WIDTH);
   });
 
-  it("夠寬才全部顯示字，英文要更寬；最窄時一律只顯示選中的", () => {
-    expect(showAllTabLabels(SIDEBAR_MIN_WIDTH, "zh-TW")).toBe(false);
-    expect(showAllTabLabels(SIDEBAR_MIN_WIDTH, "en")).toBe(false);
-    expect(showAllTabLabels(SIDEBAR_DEFAULT_MAX, "zh-TW")).toBe(true);
-    expect(showAllTabLabels(SIDEBAR_DEFAULT_MAX, "en")).toBe(false);
-    expect(showAllTabLabels(460, "en")).toBe(true);
+  it("越寬顯示越多字：分頁籤、編輯器、Finder；英文要更寬", () => {
+    const none = { tabs: false, editor: false, finder: false };
+    expect(toolbarLabels(SIDEBAR_MIN_WIDTH, "zh-TW")).toEqual(none);
+    expect(toolbarLabels(SIDEBAR_DEFAULT_MAX, "zh-TW")).toEqual({ ...none, tabs: true });
+    expect(toolbarLabels(450, "zh-TW")).toEqual({ tabs: true, editor: true, finder: false });
+    expect(toolbarLabels(500, "zh-TW")).toEqual({ tabs: true, editor: true, finder: true });
+    expect(toolbarLabels(SIDEBAR_DEFAULT_MAX, "en")).toEqual(none);
+    expect(toolbarLabels(590, "en")).toEqual({ tabs: true, editor: true, finder: true });
   });
 });
