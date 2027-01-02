@@ -7,8 +7,8 @@ export const TIGHT_WIDTH = 600;
 export const SIDEBAR_MIN_WIDTH = 288;
 /** 舊版的下限：以前存的寬度可能落在這裡到新下限之間。 */
 const LEGACY_MIN_WIDTH = 260;
-/** 頂列全部只有圖示時佔的寬度（按鈕、間距、分隔線、邊框）。 */
-const TOOLBAR_ICONS_WIDTH = 232;
+/** 頂列全部只有圖示時佔的寬度（按鈕、間距、分隔線、邊框約 233），多留一點避免剛好擠到。 */
+const TOOLBAR_ICONS_WIDTH = 236;
 /** 圖示和字之間的間距。 */
 const LABEL_GAP = 4;
 

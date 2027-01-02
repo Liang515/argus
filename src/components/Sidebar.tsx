@@ -27,7 +27,7 @@ import {
   openIn,
   type ProjectDoc,
 } from "../lib/project";
-import { markSeen, type Reply } from "../lib/replies";
+import { hasUnseenReply, type Reply, type SeenReplies } from "../lib/replies";
 import type { ReviewDestination, ReviewMarks, ReviewTarget } from "../lib/review";
 import { clampSidebarWidth, SIDEBAR_VIEWS, type SidebarView, toolbarLabels } from "../lib/sidebar";
 import type { ClaudeStatus } from "../lib/status";
@@ -68,6 +68,10 @@ interface Props {
   activity: ActivityState;
   /** 這個專案有新回覆時會變（讓「對話」重新讀檔） */
   replySignal: number;
+  /** 各專案看到第幾則新回覆（放在 App：側欄收合再打開也不會忘） */
+  seenReplies: SeenReplies;
+  /** 使用者正在看這個專案的「對話」 */
+  onRepliesSeen: (path: string, signal: number) => void;
   /** 可送去審查的其他分頁（分頁互審） */
   reviewTargets: ReviewTarget[];
   /** 目前分頁本身（在這裡審查別的分頁寫的回覆） */
@@ -101,6 +105,8 @@ export function Sidebar({
   onPickEditor,
   activity,
   replySignal,
+  seenReplies,
+  onRepliesSeen,
   reviewTargets,
   reviewCurrent,
   reviewNewAgents,
@@ -117,13 +123,10 @@ export function Sidebar({
   const [dragging, setDragging] = useState(false);
   const dragCleanup = useRef<(() => void) | null>(null);
   const { id, path } = tab;
-  // 沒在看「對話」時有新回覆，圖示旁亮綠點
-  const [seen, setSeen] = useState({ path, signal: replySignal });
-  const nowSeen = markSeen(seen, path, replySignal, view === "replies");
-  if (nowSeen !== seen) setSeen(nowSeen);
-  const newReply = nowSeen.signal !== replySignal;
   // undefined：載入中；null：不是 git repo
   const [changes, setChanges] = useState<GitChange[] | null | undefined>(undefined);
+  // 沒在看「對話」時有新回覆（包括人在別的專案時做完的），圖示旁亮綠點
+  const newReply = view !== "replies" && hasUnseenReply(seenReplies, path, replySignal);
   const editorName =
     editors?.length === 0 ? EDITOR_DOWNLOAD.label : (editor?.label ?? t("side.editor"));
   const changeCount = changes?.length ?? 0;
@@ -193,6 +196,10 @@ export function Sidebar({
       void invoke("unwatch_project", { id }).catch(() => {});
     };
   }, [id, path, refreshGit, refreshDoc]);
+
+  useEffect(() => {
+    if (view === "replies") onRepliesSeen(path, replySignal);
+  }, [view, path, replySignal, onRepliesSeen]);
 
   // Claude 每完成一步（狀態改變）就更新變更清單
   // biome-ignore lint/correctness/useExhaustiveDependencies: status 只用來觸發刷新

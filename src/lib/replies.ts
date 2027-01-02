@@ -14,24 +14,17 @@ export interface Reply {
   text: string;
 }
 
-/** 看過哪個專案的第幾則新回覆（側欄「對話」的綠點）。 */
-export interface SeenReplies {
-  path: string;
-  signal: number;
+/** 每個專案（路徑）看到第幾則新回覆；和收到的次數不同，側欄「對話」就亮綠點。重開 Argus 就重新算。 */
+export type SeenReplies = Record<string, number>;
+
+/** 這個專案有沒有還沒看的新回覆。 */
+export function hasUnseenReply(seen: SeenReplies, path: string, signal: number): boolean {
+  return (seen[path] ?? 0) !== signal;
 }
 
-/**
- * 更新「看過」的紀錄：正在看「對話」，或換了專案，就當作都看過；沒有變化時回傳原物件。
- * 綠點只是提醒，不是未讀數，所以換專案就清掉。
- */
-export function markSeen(
-  seen: SeenReplies,
-  path: string,
-  signal: number,
-  viewing: boolean,
-): SeenReplies {
-  if (seen.path === path && (!viewing || seen.signal === signal)) return seen;
-  return { path, signal };
+/** 使用者看了這個專案的「對話」；沒有變化時回傳原物件。 */
+export function markSeen(seen: SeenReplies, path: string, signal: number): SeenReplies {
+  return hasUnseenReply(seen, path, signal) ? { ...seen, [path]: signal } : seen;
 }
 
 /** 摘錄最多保留幾個字元（側欄最寬 420px 的兩行截斷遠小於這個量，避免把 64KB 塞進 DOM）。 */

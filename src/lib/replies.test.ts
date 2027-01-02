@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { markSeen, nextOpenReply, replyExcerpt } from "./replies";
+import { hasUnseenReply, markSeen, nextOpenReply, replyExcerpt } from "./replies";
 
 describe("replyExcerpt", () => {
   it("去掉標題、粗體、行內程式碼和連結語法", () => {
@@ -61,19 +61,24 @@ describe("nextOpenReply", () => {
   });
 });
 
-describe("markSeen", () => {
-  const seen = { path: "/a", signal: 1 };
-
-  it("沒在看「對話」時有新回覆：維持原紀錄，綠點會亮", () => {
-    expect(markSeen(seen, "/a", 2, false)).toBe(seen);
+describe("還沒看的新回覆", () => {
+  it("有新回覆就算沒看過，看了「對話」才清掉", () => {
+    expect(hasUnseenReply({}, "/a", 0)).toBe(false);
+    expect(hasUnseenReply({}, "/a", 1)).toBe(true);
+    const seen = markSeen({}, "/a", 1);
+    expect(hasUnseenReply(seen, "/a", 1)).toBe(false);
+    expect(hasUnseenReply(seen, "/a", 2)).toBe(true);
   });
 
-  it("正在看或點開「對話」就算看過", () => {
-    expect(markSeen(seen, "/a", 2, true)).toEqual({ path: "/a", signal: 2 });
-    expect(markSeen(seen, "/a", 1, true)).toBe(seen);
+  it("每個專案各自記住：看了 B 不影響 A", () => {
+    const seen = markSeen({ "/a": 1 }, "/b", 3);
+    expect(hasUnseenReply(seen, "/a", 2)).toBe(true);
+    expect(hasUnseenReply(seen, "/b", 3)).toBe(false);
   });
 
-  it("換專案就重新開始，不會誤亮", () => {
-    expect(markSeen(seen, "/b", 5, false)).toEqual({ path: "/b", signal: 5 });
+  it("沒有變化時回傳原物件", () => {
+    const seen = { "/a": 1 };
+    expect(markSeen(seen, "/a", 1)).toBe(seen);
+    expect(markSeen(seen, "/b", 0)).toBe(seen);
   });
 });

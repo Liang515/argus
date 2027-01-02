@@ -109,9 +109,9 @@ describe("sidebar width", () => {
       expect(at(SIDEBAR_MIN_WIDTH)).toEqual([]);
       expect(at(330)).toEqual(["finder"]);
       expect(at(395)).toEqual(["finder", "editor"]);
-      // 232 + Finder 40 + 編輯器 66 + 分頁籤 175 + 檔案數 30
-      expect(at(542)).toEqual(["finder", "editor"]);
-      expect(at(543)).toEqual(["finder", "editor", "replies", "activity", "changes", "handoff"]);
+      // 236 + Finder 40 + 編輯器 66 + 分頁籤 175 + 檔案數 30
+      expect(at(546)).toEqual(["finder", "editor"]);
+      expect(at(547)).toEqual(["finder", "editor", "replies", "activity", "changes", "handoff"]);
     });
 
     it("越寬只會越多，而且不管選中哪個分頁籤都放得下", () => {
@@ -123,7 +123,7 @@ describe("sidebar width", () => {
         for (const selected of SIDEBAR_VIEWS) {
           const items = new Set([...shown, selected]);
           const labels = [...items].reduce((sum, item) => sum + 4 + text[item], 0);
-          expect(232 + labels + (shown.has("changes") ? 30 : 0)).toBeLessThanOrEqual(width);
+          expect(236 + labels + (shown.has("changes") ? 30 : 0)).toBeLessThanOrEqual(width);
         }
       }
     });
