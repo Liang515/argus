@@ -2,12 +2,16 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
+  Activity,
   Check,
   ChevronDown,
   Code2,
   Download,
+  FileDiff,
   FileText,
   FolderOpen,
+  type LucideIcon,
+  MessageSquareText,
   NotebookPen,
   PanelRightClose,
 } from "lucide-react";
@@ -23,9 +27,9 @@ import {
   openIn,
   type ProjectDoc,
 } from "../lib/project";
-import type { Reply } from "../lib/replies";
+import { hasUnseenReply, type Reply, type SeenReplies } from "../lib/replies";
 import type { ReviewDestination, ReviewMarks, ReviewTarget } from "../lib/review";
-import { clampSidebarWidth } from "../lib/sidebar";
+import { clampSidebarWidth, SIDEBAR_VIEWS, type SidebarView, toolbarLabels } from "../lib/sidebar";
 import type { ClaudeStatus } from "../lib/status";
 import type { Tab } from "../lib/tabs";
 import { ActivityPanel } from "./ActivityPanel";
@@ -36,21 +40,38 @@ import { ReplyPanel } from "./ReplyPanel";
 const GIT_POLL_MS = 5000;
 const DEBOUNCE_MS = 300;
 
-type View = "replies" | "activity" | "changes" | "handoff";
+const VIEWS: Record<SidebarView, { label: MessageKey; icon: LucideIcon }> = {
+  replies: { label: "side.tabReplies", icon: MessageSquareText },
+  activity: { label: "side.tabActivity", icon: Activity },
+  changes: { label: "side.tabChanges", icon: FileDiff },
+  handoff: { label: "side.tabHandoff", icon: NotebookPen },
+};
 
-const VIEWS: { id: View; label: MessageKey }[] = [
-  { id: "replies", label: "side.tabReplies" },
-  { id: "activity", label: "side.tabActivity" },
-  { id: "changes", label: "side.tabChanges" },
-  { id: "handoff", label: "side.tabHandoff" },
-];
+/** 頂列字級（和 section 的 text-[11.5px] 一致），量字寬用。 */
+const TOOLBAR_FONT_PX = 11.5;
+let measureContext: CanvasRenderingContext2D | null = null;
+
+/** 這段字在頂列佔多寬（無條件進位）。 */
+function textWidth(text: string): number {
+  measureContext ??= document.createElement("canvas").getContext("2d");
+  if (!measureContext) return 0;
+  measureContext.font = `${TOOLBAR_FONT_PX}px ${getComputedStyle(document.body).fontFamily}`;
+  return Math.ceil(measureContext.measureText(text).width);
+}
+
+const ICON_BUTTON =
+  "flex h-7 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-md px-1.5 text-deck-muted hover:bg-deck-hover hover:text-deck-text";
 
 interface Props {
   tab: Tab;
   status: ClaudeStatus;
   activity: ActivityState;
-  /** 這個專案有新回覆時會變（讓「回覆」重新讀檔） */
+  /** 這個專案有新回覆時會變（讓「對話」重新讀檔） */
   replySignal: number;
+  /** 各專案看到第幾則新回覆（放在 App：側欄收合再打開也不會忘） */
+  seenReplies: SeenReplies;
+  /** 使用者正在看這個專案的「對話」 */
+  onRepliesSeen: (path: string, signal: number) => void;
   /** 可送去審查的其他分頁（分頁互審） */
   reviewTargets: ReviewTarget[];
   /** 目前分頁本身（在這裡審查別的分頁寫的回覆） */
@@ -84,6 +105,8 @@ export function Sidebar({
   onPickEditor,
   activity,
   replySignal,
+  seenReplies,
+  onRepliesSeen,
   reviewTargets,
   reviewCurrent,
   reviewNewAgents,
@@ -96,12 +119,30 @@ export function Sidebar({
   onResetWidth,
   onCollapse,
 }: Props) {
-  const [view, setView] = useState<View>("replies");
+  const [view, setView] = useState<SidebarView>("replies");
   const [dragging, setDragging] = useState(false);
   const dragCleanup = useRef<(() => void) | null>(null);
   const { id, path } = tab;
   // undefined：載入中；null：不是 git repo
   const [changes, setChanges] = useState<GitChange[] | null | undefined>(undefined);
+  // 沒在看「對話」時有新回覆（包括人在別的專案時做完的），圖示旁亮綠點
+  const newReply = view !== "replies" && hasUnseenReply(seenReplies, path, replySignal);
+  const editorName =
+    editors?.length === 0 ? EDITOR_DOWNLOAD.label : (editor?.label ?? t("side.editor"));
+  const changeCount = changes?.length ?? 0;
+  const labels = toolbarLabels(
+    width,
+    {
+      replies: textWidth(t("side.tabReplies")),
+      activity: textWidth(t("side.tabActivity")),
+      changes: textWidth(t("side.tabChanges")),
+      handoff: textWidth(t("side.tabHandoff")),
+      finder: textWidth(keys("Finder")),
+      editor: textWidth(editorName),
+    },
+    // 至少留三位數，檔案數變動時才不會忽然展開或收合
+    textWidth(` · ${Math.max(changeCount, 100)}`),
+  );
   const [doc, setDoc] = useState<ProjectDoc | null>(null);
   // 全域 CLAUDE.md 有交接規則時不提示；確認前先當作有，避免按鈕閃一下
   const [globalProtocol, setGlobalProtocol] = useState(true);
@@ -155,6 +196,10 @@ export function Sidebar({
       void invoke("unwatch_project", { id }).catch(() => {});
     };
   }, [id, path, refreshGit, refreshDoc]);
+
+  useEffect(() => {
+    if (view === "replies") onRepliesSeen(path, replySignal);
+  }, [view, path, replySignal, onRepliesSeen]);
 
   // Claude 每完成一步（狀態改變）就更新變更清單
   // biome-ignore lint/correctness/useExhaustiveDependencies: status 只用來觸發刷新
@@ -230,53 +275,83 @@ export function Sidebar({
           }`}
         />
       </button>
-      <section className="flex gap-1 border-b border-deck-border p-2">
-        <EditorButton path={path} editors={editors} editor={editor} onPick={onPickEditor} />
+      {/* 頂列：左邊切換內容，右邊是「打開」類按鈕。窄的時候只有選中的分頁籤顯示字，變寬後先展開右邊，再一起展開分頁籤 */}
+      <section className="flex items-center gap-0.5 border-b border-deck-border px-1.5 py-1.5 text-[11.5px]">
+        {SIDEBAR_VIEWS.map((v) => {
+          const { label, icon: Icon } = VIEWS[v];
+          const selected = view === v;
+          const labeled = selected || labels.has(v);
+          const count = v === "changes" ? changeCount : 0;
+          const note =
+            count > 0
+              ? t("side.changeCount", { n: count })
+              : v === "replies" && newReply
+                ? t("side.newReply")
+                : "";
+          const name = note ? `${t(label)} · ${note}` : t(label);
+          return (
+            <button
+              key={v}
+              type="button"
+              aria-label={name}
+              aria-pressed={selected}
+              title={name}
+              onClick={() => setView(v)}
+              className={`relative flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 ${
+                selected
+                  ? "bg-deck-hover text-deck-text shadow-[inset_0_0_0_1px_var(--color-deck-border)]"
+                  : "text-deck-muted hover:bg-deck-hover hover:text-deck-text"
+              }`}
+            >
+              <Icon size={14} className="shrink-0" />
+              {labeled && t(label)}
+              {labels.has(v) && count > 0 && ` · ${count}`}
+              {!labels.has(v) && count > 0 && (
+                <span className="absolute top-1 right-0.5 h-1.5 w-1.5 rounded-full bg-deck-accent" />
+              )}
+              {v === "replies" && newReply && (
+                <span className="absolute top-1 right-0.5 h-1.5 w-1.5 rounded-full bg-status-done" />
+              )}
+              {v === "activity" && status === "running" && (
+                <span className="absolute top-1 right-0.5 h-1.5 w-1.5 animate-pulse rounded-full bg-status-running" />
+              )}
+            </button>
+          );
+        })}
+        <span className="mr-0.5 ml-auto h-4 w-px shrink-0 bg-deck-border" />
+        <EditorButton
+          path={path}
+          editors={editors}
+          editor={editor}
+          labeled={labels.has("editor")}
+          onPick={onPickEditor}
+        />
         <button
           type="button"
-          onClick={() => void openIn(path, "finder", keys("Finder"))}
+          aria-label={t("side.openWith", { app: keys("Finder") })}
           title={t("side.openWith", { app: keys("Finder") })}
-          className="flex flex-1 items-center justify-center gap-1.5 rounded-md py-1.5 text-deck-muted hover:bg-deck-hover hover:text-deck-text"
+          onClick={() => void openIn(path, "finder", keys("Finder"))}
+          className={ICON_BUTTON}
         >
           <FolderOpen size={14} />
-          {keys("Finder")}
+          {labels.has("finder") && keys("Finder")}
         </button>
         <button
           type="button"
           aria-label={t("app.hideSidebar")}
           title={`${t("app.hideSidebar")} (${keys("⌘B")})`}
           onClick={onCollapse}
-          className="flex shrink-0 items-center justify-center rounded-md px-1.5 text-deck-muted hover:bg-deck-hover hover:text-deck-text"
+          className={ICON_BUTTON}
         >
           <PanelRightClose size={14} />
         </button>
       </section>
 
-      <div className="mx-2.5 mt-2 mb-1 flex rounded-md bg-deck-bg p-0.5 text-[11.5px]">
-        {VIEWS.map(({ id: v, label }) => (
-          <button
-            key={v}
-            type="button"
-            onClick={() => setView(v)}
-            className={`flex min-w-0 flex-auto items-center justify-center gap-1 whitespace-nowrap rounded px-1 py-1 ${
-              view === v
-                ? "bg-deck-hover text-deck-text shadow-[inset_0_0_0_1px_var(--color-deck-border)]"
-                : "text-deck-muted hover:text-deck-text"
-            }`}
-          >
-            {t(label)}
-            {v === "changes" && changes ? ` · ${changes.length}` : ""}
-            {v === "activity" && status === "running" && (
-              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-status-running" />
-            )}
-          </button>
-        ))}
-      </div>
-
       {view === "replies" && (
         <ReplyPanel
           path={path}
           signal={replySignal}
+          working={activity.turnPrompt}
           light={light}
           reviewTargets={reviewTargets}
           reviewCurrent={reviewCurrent}
@@ -342,11 +417,14 @@ function EditorButton({
   path,
   editors,
   editor,
+  labeled,
   onPick,
 }: {
   path: string;
   editors: EditorInfo[] | null;
   editor: EditorInfo | null;
+  /** 夠寬：圖示旁顯示編輯器名稱 */
+  labeled: boolean;
   onPick: (id: string) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -371,19 +449,17 @@ function EditorButton({
     };
   }, [open]);
 
-  const button =
-    "flex items-center justify-center gap-1.5 rounded-md py-1.5 text-deck-muted hover:bg-deck-hover hover:text-deck-text";
-
   if (editors?.length === 0) {
     return (
       <button
         type="button"
         onClick={() => void openUrl(EDITOR_DOWNLOAD.url)}
+        aria-label={t("side.notInstalled", { app: EDITOR_DOWNLOAD.label })}
         title={t("side.notInstalled", { app: EDITOR_DOWNLOAD.label })}
-        className={`${button} flex-1 text-deck-muted/50`}
+        className={`${ICON_BUTTON} opacity-50`}
       >
         <Download size={14} />
-        {EDITOR_DOWNLOAD.label}
+        {labeled && EDITOR_DOWNLOAD.label}
       </button>
     );
   }
@@ -391,16 +467,17 @@ function EditorButton({
   const label = editor?.label ?? t("side.editor");
   const choices = editors ?? [];
   return (
-    <div ref={menuRef} className="relative flex flex-1">
+    <div ref={menuRef} className="relative flex shrink-0">
       <button
         type="button"
         disabled={!editor}
         onClick={() => editor && void openIn(path, editor.id, editor.label)}
+        aria-label={t("side.openWith", { app: label })}
         title={t("side.openWith", { app: label })}
-        className={`${button} min-w-0 flex-1 ${choices.length > 1 ? "rounded-r-none" : ""}`}
+        className={`${ICON_BUTTON} ${choices.length > 1 ? "rounded-r-none pr-0.5" : ""}`}
       >
-        <Code2 size={14} className="shrink-0" />
-        <span className="truncate">{label}</span>
+        <Code2 size={14} />
+        {labeled && label}
       </button>
       {choices.length > 1 && (
         <button
@@ -409,7 +486,7 @@ function EditorButton({
           aria-expanded={open}
           title={t("side.pickEditor")}
           onClick={() => setOpen((o) => !o)}
-          className={`${button} rounded-l-none px-1`}
+          className={`${ICON_BUTTON} rounded-l-none px-0.5`}
         >
           <ChevronDown size={13} />
         </button>
@@ -417,7 +494,7 @@ function EditorButton({
       {open && (
         <div
           role="menu"
-          className="absolute top-8 left-0 z-40 min-w-40 rounded-lg border border-deck-border bg-deck-panel p-1 shadow-xl"
+          className="absolute top-8 right-0 z-40 min-w-40 rounded-lg border border-deck-border bg-deck-panel p-1 shadow-xl"
         >
           {choices.map((e) => (
             <button

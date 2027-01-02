@@ -9,9 +9,11 @@ import {
   resizeSidebar,
   SIDEBAR_DEFAULT_MAX,
   SIDEBAR_MIN_WIDTH,
+  SIDEBAR_VIEWS,
   type SidebarState,
   sidebarVisible,
   toggleSidebar,
+  toolbarLabels,
 } from "./sidebar";
 
 const wide = (pref: boolean): SidebarState => ({ pref, narrow: false, peek: false });
@@ -64,7 +66,7 @@ describe("sidebar", () => {
 });
 
 describe("sidebar width", () => {
-  it("未手動調整時依視窗比例落在 260–420px", () => {
+  it("未手動調整時依視窗比例落在 288–420px", () => {
     expect(defaultSidebarWidth(900)).toBe(SIDEBAR_MIN_WIDTH);
     expect(defaultSidebarWidth(1440)).toBe(374);
     expect(defaultSidebarWidth(2000)).toBe(SIDEBAR_DEFAULT_MAX);
@@ -94,6 +96,41 @@ describe("sidebar width", () => {
     expect(parseSidebarWidth("abc")).toBeNull();
     expect(parseSidebarWidth("NaN")).toBeNull();
     expect(parseSidebarWidth("Infinity")).toBeNull();
-    expect(parseSidebarWidth(String(SIDEBAR_MIN_WIDTH - 1))).toBeNull();
+    expect(parseSidebarWidth("259")).toBeNull();
+    // 舊版存的 260–287 拉到新下限，不退回預設
+    expect(parseSidebarWidth("265")).toBe(SIDEBAR_MIN_WIDTH);
+  });
+
+  describe("頂列顯示哪些字", () => {
+    const text = { replies: 25, activity: 42, changes: 48, handoff: 44, finder: 36, editor: 62 };
+    const at = (width: number) => [...toolbarLabels(width, text, 30)];
+
+    it("最窄時都只有圖示，變寬後先 Finder、再編輯器，最後四個分頁籤一起顯示", () => {
+      expect(at(SIDEBAR_MIN_WIDTH)).toEqual([]);
+      expect(at(330)).toEqual(["finder"]);
+      expect(at(395)).toEqual(["finder", "editor"]);
+      // 236 + Finder 40 + 編輯器 66 + 分頁籤 175 + 檔案數 30
+      expect(at(546)).toEqual(["finder", "editor"]);
+      expect(at(547)).toEqual(["finder", "editor", "replies", "activity", "changes", "handoff"]);
+    });
+
+    it("越寬只會越多，而且不管選中哪個分頁籤都放得下", () => {
+      let before = 0;
+      for (let width = SIDEBAR_MIN_WIDTH; width <= 700; width++) {
+        const shown = toolbarLabels(width, text, 30);
+        expect(shown.size).toBeGreaterThanOrEqual(before);
+        before = shown.size;
+        for (const selected of SIDEBAR_VIEWS) {
+          const items = new Set([...shown, selected]);
+          const labels = [...items].reduce((sum, item) => sum + 4 + text[item], 0);
+          expect(236 + labels + (shown.has("changes") ? 30 : 0)).toBeLessThanOrEqual(width);
+        }
+      }
+    });
+
+    it("編輯器名稱短就早一點顯示", () => {
+      expect(toolbarLabels(360, { ...text, editor: 20 }, 30).has("editor")).toBe(true);
+      expect(toolbarLabels(360, text, 30).has("editor")).toBe(false);
+    });
   });
 });

@@ -110,7 +110,7 @@ fn fuller(full: &str, shown: &str) -> Option<String> {
 
 /// 去掉 Claude 在背景工作結束時自動送出的 `<task-notification>` 段落，留下使用者真正打的字。
 /// 只處理開頭的完整段落，使用者在訊息中間提到這個標籤時不受影響。
-fn typed_prompt(prompt: &str) -> &str {
+pub(crate) fn typed_prompt(prompt: &str) -> &str {
     const END: &str = "</task-notification>";
     let mut rest = prompt.trim_start();
     while rest.starts_with("<task-notification>") {
@@ -494,8 +494,8 @@ fn summarize_value(v: &Value) -> Option<Event> {
     }
 }
 
-/// 從 Codex `notify` 的 `agent-turn-complete` 擷取這輪使用者送出的訊息（`input-messages`）。
-pub fn codex_prompt(v: &Value) -> Option<Event> {
+/// Codex `notify` 的 `agent-turn-complete` 裡，這輪使用者送出的訊息全文（`input-messages`）。
+pub(crate) fn codex_prompt_text(v: &Value) -> Option<String> {
     let parts: Vec<&str> = v
         .get("input-messages")?
         .as_array()?
@@ -503,10 +503,12 @@ pub fn codex_prompt(v: &Value) -> Option<Event> {
         .filter_map(Value::as_str)
         .filter(|s| !s.trim().is_empty())
         .collect();
-    if parts.is_empty() {
-        return None;
-    }
-    let full = parts.join("\n");
+    (!parts.is_empty()).then(|| parts.join("\n"))
+}
+
+/// 把 Codex 這輪使用者送出的訊息整理成活動摘要。
+pub fn codex_prompt(v: &Value) -> Option<Event> {
+    let full = codex_prompt_text(v)?;
     let text = clip(&full);
     (!text.is_empty()).then(|| Event::Prompt {
         detail: fuller(&full, &text),

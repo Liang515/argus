@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nextOpenReply, replyExcerpt } from "./replies";
+import { hasUnseenReply, markSeen, nextOpenReply, replyExcerpt } from "./replies";
 
 describe("replyExcerpt", () => {
   it("去掉標題、粗體、行內程式碼和連結語法", () => {
@@ -58,5 +58,27 @@ describe("nextOpenReply", () => {
 
   it("原本展開的舊回覆已被淘汰時收回 null", () => {
     expect(nextOpenReply("old", "r1", list("r2", "r1"))).toBeNull();
+  });
+});
+
+describe("還沒看的新回覆", () => {
+  it("有新回覆就算沒看過，看了「對話」才清掉", () => {
+    expect(hasUnseenReply({}, "/a", 0)).toBe(false);
+    expect(hasUnseenReply({}, "/a", 1)).toBe(true);
+    const seen = markSeen({}, "/a", 1);
+    expect(hasUnseenReply(seen, "/a", 1)).toBe(false);
+    expect(hasUnseenReply(seen, "/a", 2)).toBe(true);
+  });
+
+  it("每個專案各自記住：看了 B 不影響 A", () => {
+    const seen = markSeen({ "/a": 1 }, "/b", 3);
+    expect(hasUnseenReply(seen, "/a", 2)).toBe(true);
+    expect(hasUnseenReply(seen, "/b", 3)).toBe(false);
+  });
+
+  it("沒有變化時回傳原物件", () => {
+    const seen = { "/a": 1 };
+    expect(markSeen(seen, "/a", 1)).toBe(seen);
+    expect(markSeen(seen, "/b", 0)).toBe(seen);
   });
 });

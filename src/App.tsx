@@ -47,7 +47,7 @@ import {
   savePreferredEditor,
 } from "./lib/project";
 import { mergeRecaps, noteActivity, noteStatus, type ProjectRecap, parseRecaps } from "./lib/recap";
-import type { Reply } from "./lib/replies";
+import { markSeen, type Reply, type SeenReplies } from "./lib/replies";
 import {
   addReviewMark,
   currentReviewTarget,
@@ -131,6 +131,12 @@ export default function App() {
   const [activities, setActivities] = useState<Record<string, ActivityState>>({});
   // 每個專案（路徑）收到新回覆的次數，側欄「回覆」據此重新讀檔
   const [replySignals, setReplySignals] = useState<Record<string, number>>({});
+  // 每個專案的「對話」看到第幾則（側欄綠點）
+  const [seenReplies, setSeenReplies] = useState<SeenReplies>({});
+  const noteRepliesSeen = useCallback(
+    (path: string, signal: number) => setSeenReplies((prev) => markSeen(prev, path, signal)),
+    [],
+  );
   // 為了審查而啟動 agent 的分頁：等它亮待命燈再把審查指令填進輸入框
   const pendingReviews = useRef(new Map<string, PendingReview>());
   // 哪些回覆送去哪個分頁審查過（側欄「已送審」小字）
@@ -1098,6 +1104,8 @@ export default function App() {
             onPickEditor={chooseEditor}
             activity={activities[activeTab.id] ?? EMPTY_ACTIVITY}
             replySignal={replySignals[activeTab.path] ?? 0}
+            seenReplies={seenReplies}
+            onRepliesSeen={noteRepliesSeen}
             reviewTargets={reviewTargets}
             reviewCurrent={reviewCurrent}
             reviewNewAgents={reviewNewAgents}

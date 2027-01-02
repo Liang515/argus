@@ -53,7 +53,6 @@ function TodoRow({ todo }: { todo: Todo }) {
 }
 
 function Result({ item }: { item: ActivityItem }) {
-  if (item.kind === "prompt") return null;
   if (item.status === "running") return <span className="animate-spin text-status-running">⟳</span>;
   if (item.status === "fail") return <span className="text-status-alert">✗</span>;
   const extra =
@@ -67,6 +66,14 @@ function Result({ item }: { item: ActivityItem }) {
   return <span className="text-deck-muted">{extra}</span>;
 }
 
+function FullText({ text }: { text: string }) {
+  return (
+    <div className="mx-1.5 mb-1 ml-[5.6rem] rounded bg-deck-bg px-2 py-1.5 text-[11.5px] break-words whitespace-pre-wrap text-deck-text select-text">
+      {text}
+    </div>
+  );
+}
+
 /** 一筆動作：點一下展開完整內容；檔案可以直接用編輯器打開。 */
 function ActivityRow({
   item,
@@ -78,21 +85,36 @@ function ActivityRow({
   onToggle: () => void;
 }) {
   const full = item.detail ?? item.target;
-  return (
-    <li className="group rounded hover:bg-deck-hover">
-      <div className="grid grid-cols-[2.6rem_2.9rem_1fr_auto] items-center gap-1.5 px-1.5 py-0.5">
-        <span className="text-[11px] text-deck-muted tabular-nums">{clock(item.at)}</span>
-        <span
-          className={`text-[11px] ${item.kind === "prompt" ? "text-deck-accent" : "text-deck-muted"}`}
-        >
-          {t(KIND_LABEL[item.kind])}
-        </span>
+  // 使用者說的話是一輪的開頭：畫成分隔標題，下面接 agent 為它做的每一步
+  if (item.kind === "prompt") {
+    return (
+      <li className="mt-2 border-t border-deck-border pt-1 first:mt-0 first:border-t-0 first:pt-0">
         <button
           type="button"
           onClick={onToggle}
           title={t(open ? "act.collapse" : "act.expand")}
           aria-expanded={open}
-          className={`truncate text-left ${item.kind === "prompt" ? "text-deck-text" : "font-mono text-[11.5px] text-deck-text"}`}
+          className="flex w-full items-center gap-1.5 rounded px-1.5 py-0.5 text-left text-[11.5px] text-deck-muted hover:bg-deck-hover"
+        >
+          <span className="w-[2.6rem] shrink-0 text-[11px] tabular-nums">{clock(item.at)}</span>
+          <span className="shrink-0 text-[11px] text-deck-accent">{t("act.you")}</span>
+          <span className="min-w-0 truncate">{item.target}</span>
+        </button>
+        {open && <FullText text={full} />}
+      </li>
+    );
+  }
+  return (
+    <li className="group rounded hover:bg-deck-hover">
+      <div className="grid grid-cols-[2.6rem_2.9rem_1fr_auto] items-center gap-1.5 px-1.5 py-0.5">
+        <span className="text-[11px] text-deck-muted tabular-nums">{clock(item.at)}</span>
+        <span className="text-[11px] text-deck-muted">{t(KIND_LABEL[item.kind])}</span>
+        <button
+          type="button"
+          onClick={onToggle}
+          title={t(open ? "act.collapse" : "act.expand")}
+          aria-expanded={open}
+          className="truncate text-left font-mono text-[11.5px] text-deck-text"
         >
           {item.target}
         </button>
@@ -111,12 +133,7 @@ function ActivityRow({
           <Result item={item} />
         </span>
       </div>
-      {open && (
-        <div className="mx-1.5 mb-1 ml-[5.6rem] rounded bg-deck-bg px-2 py-1.5 text-[11.5px] break-words whitespace-pre-wrap text-deck-text select-text">
-          {item.path && item.path !== full ? `${item.path}\n` : ""}
-          {full}
-        </div>
-      )}
+      {open && <FullText text={item.path && item.path !== full ? `${item.path}\n${full}` : full} />}
     </li>
   );
 }
