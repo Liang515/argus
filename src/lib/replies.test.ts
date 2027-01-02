@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nextOpenReply, replyExcerpt } from "./replies";
+import { markSeen, nextOpenReply, replyExcerpt } from "./replies";
 
 describe("replyExcerpt", () => {
   it("去掉標題、粗體、行內程式碼和連結語法", () => {
@@ -58,5 +58,22 @@ describe("nextOpenReply", () => {
 
   it("原本展開的舊回覆已被淘汰時收回 null", () => {
     expect(nextOpenReply("old", "r1", list("r2", "r1"))).toBeNull();
+  });
+});
+
+describe("markSeen", () => {
+  const seen = { path: "/a", signal: 1 };
+
+  it("沒在看「對話」時有新回覆：維持原紀錄，綠點會亮", () => {
+    expect(markSeen(seen, "/a", 2, false)).toBe(seen);
+  });
+
+  it("正在看或點開「對話」就算看過", () => {
+    expect(markSeen(seen, "/a", 2, true)).toEqual({ path: "/a", signal: 2 });
+    expect(markSeen(seen, "/a", 1, true)).toBe(seen);
+  });
+
+  it("換專案就重新開始，不會誤亮", () => {
+    expect(markSeen(seen, "/b", 5, false)).toEqual({ path: "/b", signal: 5 });
   });
 });

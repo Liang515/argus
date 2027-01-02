@@ -16,8 +16,8 @@ const LABEL_GAP = 4;
 export const SIDEBAR_VIEWS = ["replies", "activity", "changes", "handoff"] as const;
 export type SidebarView = (typeof SIDEBAR_VIEWS)[number];
 export type ToolbarItem = SidebarView | "finder" | "editor";
-/** 側欄變寬時依這個順序顯示字；選中的分頁籤一律有字，不用排。 */
-const LABEL_ORDER: ToolbarItem[] = ["finder", "editor", ...SIDEBAR_VIEWS];
+/** 側欄變寬時依這個順序顯示字；四個分頁籤是同一組，放得下全部才一起顯示。 */
+const LABEL_STEPS: readonly (readonly ToolbarItem[])[] = [["finder"], ["editor"], SIDEBAR_VIEWS];
 /** 未手動調整時的預設上限（相當於先前的 clamp(260px, 26%, 420px)）。 */
 export const SIDEBAR_DEFAULT_MAX = 420;
 export const SIDEBAR_DEFAULT_RATIO = 0.26;
@@ -76,9 +76,9 @@ export function clampSidebarWidth(preferred: number | null, windowWidth: number)
 }
 
 /**
- * 頂列哪些按鈕要顯示字：依 LABEL_ORDER 一個一個加，放不下就停。
+ * 頂列哪些按鈕要顯示字：依 LABEL_STEPS 一步一步加，放不下就停。
  * textWidths 是各按鈕字的寬度；changes 展開後會多出檔案數，另外用 countWidth 算。
- * 還沒展開的分頁籤都可能被選中，所以先留最長那個的位置，切換分頁籤時其他按鈕才不會忽然多字或少字。
+ * 分頁籤還沒展開時只有選中的有字，所以留最長那個的位置，切換分頁籤時其他按鈕才不會忽然多字或少字。
  */
 export function toolbarLabels(
   width: number,
@@ -86,13 +86,12 @@ export function toolbarLabels(
   countWidth: number,
 ): Set<ToolbarItem> {
   const shown = new Set<ToolbarItem>();
+  const selected = LABEL_GAP + Math.max(...SIDEBAR_VIEWS.map((v) => textWidths[v]));
   let used = TOOLBAR_ICONS_WIDTH;
-  for (const item of LABEL_ORDER) {
-    used += LABEL_GAP + textWidths[item] + (item === "changes" ? countWidth : 0);
-    const rest = SIDEBAR_VIEWS.filter((v) => v !== item && !shown.has(v));
-    const reserved = Math.max(0, ...rest.map((v) => LABEL_GAP + textWidths[v]));
-    if (used + reserved > width) break;
-    shown.add(item);
+  for (const step of LABEL_STEPS) {
+    for (const item of step) used += LABEL_GAP + textWidths[item];
+    if (used + (step === SIDEBAR_VIEWS ? countWidth : selected) > width) break;
+    for (const item of step) shown.add(item);
   }
   return shown;
 }

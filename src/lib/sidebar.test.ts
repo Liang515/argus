@@ -105,11 +105,13 @@ describe("sidebar width", () => {
     const text = { replies: 25, activity: 42, changes: 48, handoff: 44, finder: 36, editor: 62 };
     const at = (width: number) => [...toolbarLabels(width, text, 30)];
 
-    it("最窄時都只有圖示，變寬後依 Finder、編輯器、四個分頁籤的順序顯示", () => {
+    it("最窄時都只有圖示，變寬後先 Finder、再編輯器，最後四個分頁籤一起顯示", () => {
       expect(at(SIDEBAR_MIN_WIDTH)).toEqual([]);
       expect(at(330)).toEqual(["finder"]);
       expect(at(395)).toEqual(["finder", "editor"]);
-      expect(at(900)).toEqual(["finder", "editor", "replies", "activity", "changes", "handoff"]);
+      // 232 + Finder 40 + 編輯器 66 + 分頁籤 175 + 檔案數 30
+      expect(at(542)).toEqual(["finder", "editor"]);
+      expect(at(543)).toEqual(["finder", "editor", "replies", "activity", "changes", "handoff"]);
     });
 
     it("越寬只會越多，而且不管選中哪個分頁籤都放得下", () => {

@@ -14,6 +14,26 @@ export interface Reply {
   text: string;
 }
 
+/** 看過哪個專案的第幾則新回覆（側欄「對話」的綠點）。 */
+export interface SeenReplies {
+  path: string;
+  signal: number;
+}
+
+/**
+ * 更新「看過」的紀錄：正在看「對話」，或換了專案，就當作都看過；沒有變化時回傳原物件。
+ * 綠點只是提醒，不是未讀數，所以換專案就清掉。
+ */
+export function markSeen(
+  seen: SeenReplies,
+  path: string,
+  signal: number,
+  viewing: boolean,
+): SeenReplies {
+  if (seen.path === path && (!viewing || seen.signal === signal)) return seen;
+  return { path, signal };
+}
+
 /** 摘錄最多保留幾個字元（側欄最寬 420px 的兩行截斷遠小於這個量，避免把 64KB 塞進 DOM）。 */
 const MAX_EXCERPT_CHARS = 240;
 

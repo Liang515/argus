@@ -65,6 +65,7 @@ const zh = {
   "side.tabChanges": "變更",
   "side.tabHandoff": "交接",
   "side.changeCount": "{n} 個檔案有變更",
+  "side.newReply": "有新回覆",
   "reply.empty": "agent 每次做完，你說的話和它的回覆會留在這裡（最近 20 則，重開 Argus 也還在）。",
   "reply.working": "進行中…",
   "reply.review": "送去審查",
@@ -345,6 +346,7 @@ const en: Record<MessageKey, string> = {
   "side.tabChanges": "Changes",
   "side.tabHandoff": "Handoff",
   "side.changeCount": "{n} changed files",
+  "side.newReply": "new reply",
   "reply.empty":
     "Each time an agent finishes, your message and its reply stay here (the last 20, kept after Argus restarts).",
   "reply.working": "Working…",

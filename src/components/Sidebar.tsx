@@ -27,7 +27,7 @@ import {
   openIn,
   type ProjectDoc,
 } from "../lib/project";
-import type { Reply } from "../lib/replies";
+import { markSeen, type Reply } from "../lib/replies";
 import type { ReviewDestination, ReviewMarks, ReviewTarget } from "../lib/review";
 import { clampSidebarWidth, SIDEBAR_VIEWS, type SidebarView, toolbarLabels } from "../lib/sidebar";
 import type { ClaudeStatus } from "../lib/status";
@@ -117,6 +117,11 @@ export function Sidebar({
   const [dragging, setDragging] = useState(false);
   const dragCleanup = useRef<(() => void) | null>(null);
   const { id, path } = tab;
+  // 沒在看「對話」時有新回覆，圖示旁亮綠點
+  const [seen, setSeen] = useState({ path, signal: replySignal });
+  const nowSeen = markSeen(seen, path, replySignal, view === "replies");
+  if (nowSeen !== seen) setSeen(nowSeen);
+  const newReply = nowSeen.signal !== replySignal;
   // undefined：載入中；null：不是 git repo
   const [changes, setChanges] = useState<GitChange[] | null | undefined>(undefined);
   const editorName =
@@ -263,15 +268,20 @@ export function Sidebar({
           }`}
         />
       </button>
-      {/* 頂列：左邊切換內容，右邊是「打開」類按鈕。窄的時候只有選中的分頁籤顯示字，變寬後依序展開 */}
+      {/* 頂列：左邊切換內容，右邊是「打開」類按鈕。窄的時候只有選中的分頁籤顯示字，變寬後先展開右邊，再一起展開分頁籤 */}
       <section className="flex items-center gap-0.5 border-b border-deck-border px-1.5 py-1.5 text-[11.5px]">
         {SIDEBAR_VIEWS.map((v) => {
           const { label, icon: Icon } = VIEWS[v];
           const selected = view === v;
           const labeled = selected || labels.has(v);
           const count = v === "changes" ? changeCount : 0;
-          const name =
-            count > 0 ? `${t(label)} · ${t("side.changeCount", { n: count })}` : t(label);
+          const note =
+            count > 0
+              ? t("side.changeCount", { n: count })
+              : v === "replies" && newReply
+                ? t("side.newReply")
+                : "";
+          const name = note ? `${t(label)} · ${note}` : t(label);
           return (
             <button
               key={v}
@@ -291,6 +301,9 @@ export function Sidebar({
               {labels.has(v) && count > 0 && ` · ${count}`}
               {!labels.has(v) && count > 0 && (
                 <span className="absolute top-1 right-0.5 h-1.5 w-1.5 rounded-full bg-deck-accent" />
+              )}
+              {v === "replies" && newReply && (
+                <span className="absolute top-1 right-0.5 h-1.5 w-1.5 rounded-full bg-status-done" />
               )}
               {v === "activity" && status === "running" && (
                 <span className="absolute top-1 right-0.5 h-1.5 w-1.5 animate-pulse rounded-full bg-status-running" />

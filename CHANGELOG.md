@@ -8,7 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Old
 
 ### Added
 
-- **Your message next to each reply**: the sidebar's Replies view is now **Chat**. Each card shows what you asked together with the agent's reply, and a turn in progress appears at the top. Replies saved by earlier versions have no message. Your messages are stored with the replies in `~/.argus/replies/`, only on this computer.
+- **Your message next to each reply**: the sidebar's Replies view is now **Chat**. Each card shows what you asked together with the agent's reply, and a turn in progress appears at the top. A green dot marks a reply that arrived while you were on another view. Replies saved by earlier versions have no message. Your messages are stored with the replies in `~/.argus/replies/`, only on this computer.
 
 ### Changed
 
