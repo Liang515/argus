@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Old
 
 ## [Unreleased]
 
+## [0.3.1] - 2027-01-02
+
+### Changed
+
+- **Tidier Activity list**: your messages now line up with the agent's steps below them, and the gap after each step's label is smaller.
+
 ## [0.3.0] - 2027-01-02
 
 ### Added
